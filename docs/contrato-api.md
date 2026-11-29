@@ -2,6 +2,8 @@
 
 O [OpenAPI versionado](../api/openapi.yaml) é a referência para o backend, o site e o app. A leitura e a verificação de elegibilidade do catálogo estão implementadas; o aceite continua marcado como planejado e pode ser chamado no mock. Veja as [regras do catálogo](catalogo-elegibilidade.md). Atualize o contrato e os tipos TypeScript no mesmo PR quando alterar rotas, dados, erros ou requisitos de autenticação.
 
+O [perfil do jogador](perfil-jogador.md) permite consultar e atualizar dados gerais e manter um perfil por jogo com identificadores independentes por plataforma. Os dados de jogo são autodeclarados; o backend verifica apenas os vínculos com o catálogo e as regras de integridade.
+
 As rotas planejadas de publicações, disponibilidades, candidaturas e convites seguem a [proposta PD-12 dos quatro fluxos](proposta-pd-12-encontros.md). Os exemplos do mock estão prontos para revisão no card da #30 e para orientar o desenvolvimento paralelo depois da aprovação. O marcador `x-buddyup-implementation: planned` significa que o backend ainda não executa essas operações.
 
 ## Convenções
