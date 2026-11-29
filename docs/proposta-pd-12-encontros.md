@@ -43,7 +43,7 @@ Em requisitos que oferecem várias plataformas, ranks ou servidores, uma opção
 | Item de disponibilidade | `ACTIVE`, `CLOSED`, `EXPIRED` | Criar/renovar → `ACTIVE`; cancelamento, aceite ou remoção do jogo → `CLOSED` com motivo; vencimento → `EXPIRED`. A disponibilidade expirada não invalida convite independente ainda vigente; cancelamento manual encerra convites pendentes vinculados. |
 | Candidatura ou convite | `PENDING`, `ACCEPTED`, `DECLINED`, `CANCELLED`, `CLOSED`, `EXPIRED`, `RECONFIRMATION_REQUIRED` | Candidatura lotada ou incompatível fecha com motivo. Se a publicação pontual reabrir, candidaturas elegíveis fechadas por lotação passam para reconfirmação, nunca voltam automaticamente a `PENDING`. |
 
-`status` descreve a ação ainda possível; `closeReason` explica um encerramento. A interação expõe `acceptedAt` e `expiresAt` quando relevantes. Publicações e disponibilidades incluem `revision` monotônico para o cliente detectar uma visão antiga; a transação do servidor continua sendo a garantia contra dois aceites da última posição. Um convite pendente nunca diminui `openSlots`.
+`status` descreve a ação ainda possível; `closeReason` explica um encerramento. A interação expõe `acceptedAt`, `closedAt` e `expiresAt` quando relevantes. Publicações e disponibilidades incluem `revision` monotônico para o cliente detectar uma visão antiga; a transação do servidor continua sendo a garantia contra dois aceites da última posição. Um convite pendente nunca diminui `openSlots`.
 
 ### Janela da conversa vinculada
 

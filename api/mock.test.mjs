@@ -142,12 +142,55 @@ test('documents closure of pending invitations after manual availability cancell
   assert.equal(item.status, 'CLOSED')
   assert.equal(item.closeReason, 'PLAYER_CANCELLED')
 
-  const invitation = await fetch(`${baseUrl}/v1/interactions/99999999-9999-4999-8999-999999999999`, { headers })
+  const invitation = await fetch(`${baseUrl}/v1/interactions/99999999-9999-4999-8999-999999999999`, {
+    headers: { ...headers, Prefer: 'example=AVAILABILITY_CANCELLED' },
+  })
   assert.equal(invitation.status, 200)
   const interaction = await invitation.json()
   assert.equal(interaction.availabilityId, item.id)
   assert.equal(interaction.status, 'CLOSED')
   assert.equal(interaction.closeReason, 'AVAILABILITY_CANCELLED')
+})
+
+test('documents that automatic availability expiry preserves an invitation until its own deadline', async () => {
+  const headers = { Authorization: 'Bearer example-native-session' }
+  const availability = await fetch(`${baseUrl}/v1/availabilities/66666666-6666-4666-8666-666666666666`, {
+    headers: { ...headers, Prefer: 'example=EXPIRED_WITH_PENDING_INVITATION' },
+  })
+  assert.equal(availability.status, 200)
+  const item = await availability.json()
+  assert.equal(item.status, 'EXPIRED')
+
+  const invitation = await fetch(`${baseUrl}/v1/interactions/99999999-9999-4999-8999-999999999999`, {
+    headers: { ...headers, Prefer: 'example=PENDING_AFTER_AVAILABILITY_EXPIRED' },
+  })
+  assert.equal(invitation.status, 200)
+  const interaction = await invitation.json()
+  assert.equal(interaction.availabilityId, item.id)
+  assert.equal(interaction.status, 'PENDING')
+  assert.ok(Date.parse(interaction.expiresAt) > Date.parse(item.expiresAt))
+})
+
+test('documents a recurring invitation surviving availability expiry for up to three days', async () => {
+  const headers = { Authorization: 'Bearer example-native-session' }
+  const availability = await fetch(`${baseUrl}/v1/availabilities/66666666-6666-4666-8666-666666666667`, {
+    headers: { ...headers, Prefer: 'example=RECURRING_EXPIRED_WITH_PENDING_INVITATION' },
+  })
+  assert.equal(availability.status, 200)
+  const item = await availability.json()
+  assert.equal(item.status, 'EXPIRED')
+
+  const invitation = await fetch(`${baseUrl}/v1/interactions/99999999-9999-4999-8999-999999999998`, {
+    headers: { ...headers, Prefer: 'example=RECURRING_PENDING_AFTER_AVAILABILITY_EXPIRED' },
+  })
+  assert.equal(invitation.status, 200)
+  const interaction = await invitation.json()
+  assert.equal(interaction.kind, 'RECURRING_INVITATION')
+  assert.equal(interaction.status, 'PENDING')
+  assert.equal(interaction.availabilityId, item.id)
+  assert.ok(Date.parse(interaction.createdAt) < Date.parse(item.expiresAt))
+  assert.ok(Date.parse(interaction.expiresAt) > Date.parse(item.expiresAt))
+  assert.equal(Date.parse(interaction.expiresAt) - Date.parse(interaction.createdAt), 3 * 24 * 60 * 60_000)
 })
 
 test('documents a fresh 20 minute window after an eligible departure from a full posting', async () => {
@@ -161,6 +204,21 @@ test('documents a fresh 20 minute window after an eligible departure from a full
   assert.equal(result.publication.status, 'OPEN')
   assert.equal(result.publication.positions[0].open, 1)
   assert.equal(result.publication.expiresAt, '2026-11-29T20:40:00Z')
+})
+
+test('documents no automatic reopening after 30 minutes from acceptance', async () => {
+  const response = await fetch(`${baseUrl}/v1/interactions/99999999-9999-4999-8999-999999999997/leave`, {
+    method: 'POST',
+    headers: {
+      Prefer: 'example=SPOT_NOT_REOPENED_AFTER_LIMIT',
+      Authorization: 'Bearer example-native-session',
+    },
+  })
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.ok(Date.parse(result.interaction.closedAt) - Date.parse(result.interaction.acceptedAt) > 30 * 60_000)
+  assert.equal(result.publication.status, 'EXPIRED')
+  assert.equal(result.publication.expiresAt, '2026-11-29T20:20:00Z')
 })
 
 test('documents the response when a session has been revoked', async () => {

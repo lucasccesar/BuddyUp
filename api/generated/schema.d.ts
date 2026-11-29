@@ -1143,6 +1143,11 @@ export interface components {
             expiresAt: string | null;
             /** Format: date-time */
             acceptedAt: string | null;
+            /**
+             * Format: date-time
+             * @description Instante de encerramento, presente quando o status é CLOSED.
+             */
+            closedAt?: string;
         };
         DepartureOutcome: {
             interaction: components["schemas"]["Interaction"];
@@ -2602,23 +2607,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "id": "99999999-9999-4999-8999-999999999999",
-                     *       "kind": "SPOT_INVITATION",
-                     *       "status": "CLOSED",
-                     *       "closeReason": "AVAILABILITY_CANCELLED",
-                     *       "gameId": "11111111-1111-4111-8111-111111111111",
-                     *       "publicationId": null,
-                     *       "availabilityId": "66666666-6666-4666-8666-666666666666",
-                     *       "initiatorId": "77777777-7777-4777-8777-777777777777",
-                     *       "recipientId": "88888888-8888-4888-8888-888888888888",
-                     *       "positionIds": [],
-                     *       "createdAt": "2026-11-29T20:00:00Z",
-                     *       "expiresAt": "2026-11-29T20:30:00Z",
-                     *       "acceptedAt": null
-                     *     }
-                     */
                     "application/json": components["schemas"]["Interaction"];
                 };
             };
