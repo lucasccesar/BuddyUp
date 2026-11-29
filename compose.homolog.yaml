@@ -1,0 +1,56 @@
+name: buddyup-homolog
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: buddyup_homolog
+      POSTGRES_USER: buddyup_homolog
+      POSTGRES_PASSWORD: ${BUDDYUP_STAGING_DB_PASSWORD:?Set a unique staging database password}
+    volumes:
+      - homolog-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U buddyup_homolog -d buddyup_homolog']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - '127.0.0.1:18026:8025'
+
+  backend:
+    build: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: homolog
+      BUDDYUP_STAGING_JDBC_URL: jdbc:postgresql://postgres:5432/buddyup_homolog
+      BUDDYUP_STAGING_DB_USER: buddyup_homolog
+      BUDDYUP_STAGING_DB_PASSWORD: ${BUDDYUP_STAGING_DB_PASSWORD:?Set a unique staging database password}
+      BUDDYUP_REGISTRATION_CODE_KEY: ${BUDDYUP_REGISTRATION_CODE_KEY:?Set a unique staging registration key}
+      BUDDYUP_STAGING_FROM: ${BUDDYUP_STAGING_FROM:?Set a staging sender}
+      BUDDYUP_WEB_ORIGIN: https://${BUDDYUP_STAGING_HOST:?Set the staging hostname}
+      BUDDYUP_PASSWORD_RESET_URL: https://${BUDDYUP_STAGING_HOST:?Set the staging hostname}/redefinir-senha
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  web:
+    build: ./web
+    environment:
+      BUDDYUP_STAGING_HOST: ${BUDDYUP_STAGING_HOST:?Set the staging hostname}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - homolog-caddy-data:/data
+      - homolog-caddy-config:/config
+    depends_on:
+      - backend
+
+volumes:
+  homolog-postgres:
+  homolog-caddy-data:
+  homolog-caddy-config:

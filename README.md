@@ -76,3 +76,5 @@ Para integrar o site ou o app com respostas simuladas, consulte o [contrato Open
 Para validar o cadastro com uma caixa de e-mail local, consulte [cadastro por e-mail](docs/cadastro-por-email.md).
 
 Para preparar o catálogo no PostgreSQL, siga o [guia da carga inicial do catálogo](docs/carga-inicial-catalogo.md).
+
+Para configurar o ambiente isolado e a publicação de homologação, siga o [guia de homologação](docs/homologacao.md).
