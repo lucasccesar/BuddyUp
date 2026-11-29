@@ -690,13 +690,596 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ApiProblem' }
+  /v1/publications:
+    post:
+      tags: [Matchmaking]
+      operationId: createPublication
+      summary: Publicar vagas pontuais ou recrutamento recorrente
+      x-buddyup-implementation: planned
+      description: >-
+        Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo
+        em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePublication' }
+            examples:
+              SPOT_GROUP:
+                value:
+                  kind: SPOT_GROUP
+                  gameId: 11111111-1111-4111-8111-111111111111
+                  modeId: 22222222-2222-4222-8222-222222222222
+                  positions:
+                    - roleId: 33333333-3333-4333-8333-333333333333
+                      quantity: 1
+              RECURRING_RECRUITMENT:
+                value:
+                  kind: RECURRING_RECRUITMENT
+                  gameId: 11111111-1111-4111-8111-111111111111
+                  modeId: 22222222-2222-4222-8222-222222222222
+                  positions:
+                    - roleId: 33333333-3333-4333-8333-333333333333
+                      quantity: 2
+                      requirements: { microphoneRequired: true }
+      responses:
+        '201':
+          description: Publicação criada.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Publication' }
+              examples:
+                SPOT_GROUP:
+                  value:
+                    id: 44444444-4444-4444-8444-444444444444
+                    kind: SPOT_GROUP
+                    ownerId: 77777777-7777-4777-8777-777777777777
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    modeId: 22222222-2222-4222-8222-222222222222
+                    status: OPEN
+                    closeReason: null
+                    positions:
+                      - id: 55555555-5555-4555-8555-555555555555
+                        roleId: 33333333-3333-4333-8333-333333333333
+                        quantity: 1
+                        open: 1
+                        requirements: {}
+                    revision: 1
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-11-29T20:20:00Z'
+                RECURRING_RECRUITMENT:
+                  value:
+                    id: 44444444-4444-4444-8444-444444444445
+                    kind: RECURRING_RECRUITMENT
+                    ownerId: 77777777-7777-4777-8777-777777777777
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    modeId: 22222222-2222-4222-8222-222222222222
+                    status: OPEN
+                    closeReason: null
+                    positions:
+                      - id: 55555555-5555-4555-8555-555555555555
+                        roleId: 33333333-3333-4333-8333-333333333333
+                        quantity: 2
+                        open: 2
+                        requirements: { microphoneRequired: true }
+                    revision: 1
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-12-06T20:00:00Z'
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+  /v1/publications/{publicationId}:
+    parameters:
+      - $ref: '#/components/parameters/PublicationId'
+    get:
+      tags: [Matchmaking]
+      operationId: getPublication
+      summary: Consultar publicação e posições atualizadas
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Publicação visível para a pessoa autenticada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Publication' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+    patch:
+      tags: [Matchmaking]
+      operationId: updatePublication
+      summary: Editar posições e requisitos de uma publicação
+      x-buddyup-implementation: planned
+      description: >-
+        Preserva candidaturas que ainda têm posição compatível. Encerra as que
+        perderam todas as opções com closeReason REQUIREMENTS_CHANGED.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePublication' }
+      responses:
+        '200':
+          description: Publicação atualizada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Publication' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+  /v1/publications/{publicationId}/close:
+    parameters:
+      - $ref: '#/components/parameters/PublicationId'
+    post:
+      tags: [Matchmaking]
+      operationId: closePublication
+      summary: Encerrar publicação própria
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Publicação encerrada com motivo AUTHOR_CLOSED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Publication' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/publications/{publicationId}/renew:
+    parameters:
+      - $ref: '#/components/parameters/PublicationId'
+    post:
+      tags: [Matchmaking]
+      operationId: renewPublication
+      summary: Renovar anúncio recorrente próprio
+      x-buddyup-implementation: planned
+      description: Soma 7 dias ao vencimento atual e preserva o tempo restante.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Anúncio renovado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Publication' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/publications/{publicationId}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/PublicationId'
+    post:
+      tags: [Matchmaking]
+      operationId: reopenRecruitmentPublication
+      summary: Reabrir manualmente recrutamento recorrente próprio
+      x-buddyup-implementation: planned
+      description: Inicia novo prazo de 7 dias. A reabertura pontual decorre da saída elegível.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Recrutamento reaberto.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Publication' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/publications/{publicationId}/applications:
+    parameters:
+      - $ref: '#/components/parameters/PublicationId'
+    post:
+      tags: [Matchmaking]
+      operationId: applyToPublication
+      summary: Candidatar-se a uma ou mais posições compatíveis
+      x-buddyup-implementation: planned
+      description: Cria interação pendente e conversa privada com o autor.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplicationRequest' }
+            example:
+              positionIds: [55555555-5555-4555-8555-555555555555]
+      responses:
+        '201':
+          description: Candidatura criada.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interaction' }
+              example:
+                id: 99999999-9999-4999-8999-999999999997
+                kind: SPOT_APPLICATION
+                status: PENDING
+                closeReason: null
+                gameId: 11111111-1111-4111-8111-111111111111
+                publicationId: 44444444-4444-4444-8444-444444444444
+                availabilityId: null
+                initiatorId: 88888888-8888-4888-8888-888888888888
+                recipientId: 77777777-7777-4777-8777-777777777777
+                positionIds: [55555555-5555-4555-8555-555555555555]
+                createdAt: '2026-11-29T20:00:00Z'
+                expiresAt: '2026-11-29T20:20:00Z'
+                acceptedAt: null
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+  /v1/availabilities:
+    get:
+      tags: [Matchmaking]
+      operationId: listOwnAvailabilities
+      summary: Consultar disponibilidades próprias por jogo
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/AvailabilityKind' }
+      responses:
+        '200':
+          description: Itens da pessoa autenticada, inclusive estados finais recentes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvailabilityBatch' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+    post:
+      tags: [Matchmaking]
+      operationId: createAvailabilities
+      summary: Ativar disponibilidade pontual ou recorrente por jogo
+      x-buddyup-implementation: planned
+      description: >-
+        Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias.
+        Um convite enviado enquanto o item está ativo tem prazo próprio.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAvailability' }
+            examples:
+              SPOT_PLAYER:
+                value:
+                  kind: SPOT_PLAYER
+                  gameIds: [11111111-1111-4111-8111-111111111111]
+              RECURRING_PLAYER:
+                value:
+                  kind: RECURRING_PLAYER
+                  gameIds: [11111111-1111-4111-8111-111111111111]
+      responses:
+        '201':
+          description: Itens de disponibilidade criados.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvailabilityBatch' }
+              examples:
+                SPOT_PLAYER:
+                  value:
+                    items:
+                      - id: 66666666-6666-4666-8666-666666666666
+                        kind: SPOT_PLAYER
+                        playerId: 88888888-8888-4888-8888-888888888888
+                        gameId: 11111111-1111-4111-8111-111111111111
+                        status: ACTIVE
+                        closeReason: null
+                        revision: 1
+                        createdAt: '2026-11-29T20:00:00Z'
+                        expiresAt: '2026-11-29T20:20:00Z'
+                RECURRING_PLAYER:
+                  value:
+                    items:
+                      - id: 66666666-6666-4666-8666-666666666667
+                        kind: RECURRING_PLAYER
+                        playerId: 88888888-8888-4888-8888-888888888888
+                        gameId: 11111111-1111-4111-8111-111111111111
+                        status: ACTIVE
+                        closeReason: null
+                        revision: 1
+                        createdAt: '2026-11-29T20:00:00Z'
+                        expiresAt: '2026-12-06T20:00:00Z'
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/availabilities/{availabilityId}:
+    parameters:
+      - $ref: '#/components/parameters/AvailabilityId'
+    get:
+      tags: [Matchmaking]
+      operationId: getAvailability
+      summary: Consultar disponibilidade por jogo
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Item visível para a pessoa autenticada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+              examples:
+                EXPIRED_WITH_PENDING_INVITATION:
+                  value:
+                    id: 66666666-6666-4666-8666-666666666666
+                    kind: SPOT_PLAYER
+                    playerId: 88888888-8888-4888-8888-888888888888
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    status: EXPIRED
+                    closeReason: null
+                    revision: 2
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-11-29T20:20:00Z'
+                RECURRING_EXPIRED_WITH_PENDING_INVITATION:
+                  value:
+                    id: 66666666-6666-4666-8666-666666666667
+                    kind: RECURRING_PLAYER
+                    playerId: 88888888-8888-4888-8888-888888888888
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    status: EXPIRED
+                    closeReason: null
+                    revision: 2
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-12-06T20:00:00Z'
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+    delete:
+      tags: [Matchmaking]
+      operationId: cancelAvailability
+      summary: Encerrar disponibilidade própria por jogo
+      x-buddyup-implementation: planned
+      description: >-
+        O cancelamento manual encerra os convites pendentes vinculados ao item
+        com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item
+        preserva os convites já enviados até o prazo próprio de cada convite.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Item encerrado com motivo PLAYER_CANCELLED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+              example:
+                id: 66666666-6666-4666-8666-666666666666
+                kind: SPOT_PLAYER
+                playerId: 88888888-8888-4888-8888-888888888888
+                gameId: 11111111-1111-4111-8111-111111111111
+                status: CLOSED
+                closeReason: PLAYER_CANCELLED
+                revision: 2
+                createdAt: '2026-11-29T20:00:00Z'
+                expiresAt: '2026-11-29T20:20:00Z'
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/availabilities/{availabilityId}/renew:
+    parameters:
+      - $ref: '#/components/parameters/AvailabilityId'
+    post:
+      tags: [Matchmaking]
+      operationId: renewAvailability
+      summary: Confirmar e renovar disponibilidade própria
+      x-buddyup-implementation: planned
+      description: >-
+        Soma 20 minutos ou 7 dias ao vencimento atual, conforme o fluxo,
+        preservando o tempo restante. Um job do ciclo anterior não encerra o item renovado.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Item renovado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/invitations:
+    post:
+      tags: [Matchmaking]
+      operationId: createInvitation
+      summary: Enviar convite para pessoa disponível
+      x-buddyup-implementation: planned
+      description: >-
+        Convite pontual pode ser direto, sem publicação. Convite recorrente exige
+        publicação e posição livre. Nenhum convite pendente reserva posição.
+        O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente;
+        o vencimento da disponibilidade não encerra o convite já enviado.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateInvitation' }
+            examples:
+              SPOT_DIRECT:
+                value:
+                  kind: SPOT
+                  availabilityId: 66666666-6666-4666-8666-666666666666
+                  gameId: 11111111-1111-4111-8111-111111111111
+              RECURRING_WITH_POSITION:
+                value:
+                  kind: RECURRING
+                  availabilityId: 66666666-6666-4666-8666-666666666667
+                  gameId: 11111111-1111-4111-8111-111111111111
+                  publicationId: 44444444-4444-4444-8444-444444444445
+                  positionId: 55555555-5555-4555-8555-555555555555
+      responses:
+        '201':
+          description: Convite pendente criado.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interaction' }
+              examples:
+                SPOT_DIRECT:
+                  value:
+                    id: 99999999-9999-4999-8999-999999999999
+                    kind: SPOT_INVITATION
+                    status: PENDING
+                    closeReason: null
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    publicationId: null
+                    availabilityId: 66666666-6666-4666-8666-666666666666
+                    initiatorId: 77777777-7777-4777-8777-777777777777
+                    recipientId: 88888888-8888-4888-8888-888888888888
+                    positionIds: []
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-11-29T20:30:00Z'
+                    acceptedAt: null
+                RECURRING_WITH_POSITION:
+                  value:
+                    id: 99999999-9999-4999-8999-999999999998
+                    kind: RECURRING_INVITATION
+                    status: PENDING
+                    closeReason: null
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    publicationId: 44444444-4444-4444-8444-444444444445
+                    availabilityId: 66666666-6666-4666-8666-666666666667
+                    initiatorId: 77777777-7777-4777-8777-777777777777
+                    recipientId: 88888888-8888-4888-8888-888888888888
+                    positionIds: [55555555-5555-4555-8555-555555555555]
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-12-02T20:00:00Z'
+                    acceptedAt: null
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+  /v1/interactions/{interactionId}:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    get:
+      tags: [Matchmaking]
+      operationId: getInteraction
+      summary: Consultar estado e prazo de candidatura ou convite
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Interação visível aos participantes autorizados.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interaction' }
+              examples:
+                AVAILABILITY_CANCELLED:
+                  value:
+                    id: 99999999-9999-4999-8999-999999999999
+                    kind: SPOT_INVITATION
+                    status: CLOSED
+                    closeReason: AVAILABILITY_CANCELLED
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    publicationId: null
+                    availabilityId: 66666666-6666-4666-8666-666666666666
+                    initiatorId: 77777777-7777-4777-8777-777777777777
+                    recipientId: 88888888-8888-4888-8888-888888888888
+                    positionIds: []
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-11-29T20:30:00Z'
+                    acceptedAt: null
+                PENDING_AFTER_AVAILABILITY_EXPIRED:
+                  value:
+                    id: 99999999-9999-4999-8999-999999999999
+                    kind: SPOT_INVITATION
+                    status: PENDING
+                    closeReason: null
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    publicationId: null
+                    availabilityId: 66666666-6666-4666-8666-666666666666
+                    initiatorId: 77777777-7777-4777-8777-777777777777
+                    recipientId: 88888888-8888-4888-8888-888888888888
+                    positionIds: []
+                    createdAt: '2026-11-29T20:00:00Z'
+                    expiresAt: '2026-11-29T20:30:00Z'
+                    acceptedAt: null
+                RECURRING_PENDING_AFTER_AVAILABILITY_EXPIRED:
+                  value:
+                    id: 99999999-9999-4999-8999-999999999998
+                    kind: RECURRING_INVITATION
+                    status: PENDING
+                    closeReason: null
+                    gameId: 11111111-1111-4111-8111-111111111111
+                    publicationId: 44444444-4444-4444-8444-444444444445
+                    availabilityId: 66666666-6666-4666-8666-666666666667
+                    initiatorId: 77777777-7777-4777-8777-777777777777
+                    recipientId: 88888888-8888-4888-8888-888888888888
+                    positionIds: [55555555-5555-4555-8555-555555555555]
+                    createdAt: '2026-12-06T19:55:00Z'
+                    expiresAt: '2026-12-09T19:55:00Z'
+                    acceptedAt: null
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
   /v1/interactions/{interactionId}/accept:
     post:
       tags: [Matchmaking]
       operationId: acceptInteraction
       summary: Aceitar uma candidatura ou um convite
       x-buddyup-implementation: planned
-      description: Requer sessão e autorização sobre a interação.
+      description: >-
+        Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na
+        transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra
+        a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422.
+        Informação não verificável permite continuar com aviso.
       security:
         - webSession: []
           csrfToken: []
@@ -752,27 +1335,198 @@ paths:
                 status: 404
                 code: INTERACTION_NOT_FOUND
         '409':
-          description: Conflito com o estado atual da interação ou da vaga
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ApiProblem'
-              example:
-                type: about:blank
-                title: Conflict
-                status: 409
-                code: SLOT_UNAVAILABLE
+          $ref: '#/components/responses/MatchmakingStateConflict'
         '422':
-          description: A solicitação é válida, mas as regras de elegibilidade impedem o aceite
+          $ref: '#/components/responses/MatchmakingIncompatible'
+  /v1/interactions/{interactionId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    post:
+      tags: [Matchmaking]
+      operationId: declineInteraction
+      summary: Recusar candidatura ou convite pendente
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Interação recusada.
           content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ApiProblem'
-              example:
-                type: about:blank
-                title: Unprocessable Content
-                status: 422
-                code: INCOMPATIBLE_REQUIREMENTS
+            application/json:
+              schema: { $ref: '#/components/schemas/Interaction' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/interactions/{interactionId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    post:
+      tags: [Matchmaking]
+      operationId: cancelInteraction
+      summary: Cancelar candidatura ou convite pendente enviado por si
+      x-buddyup-implementation: planned
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Interação cancelada antes do aceite.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interaction' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/interactions/{interactionId}/leave:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    post:
+      tags: [Matchmaking]
+      operationId: leaveAcceptedInteraction
+      summary: Desistir de uma posição após o aceite
+      x-buddyup-implementation: planned
+      description: >-
+        Se a publicação pontual estiver OPEN, devolve a posição sem alterar o prazo.
+        Se estiver FULL e a saída ocorrer até 30 minutos após o aceite,
+        reabre com novo prazo de 20 minutos e exige reconfirmação dos candidatos elegíveis.
+        Após esse limite, a saída não reabre automaticamente a publicação.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Saída registrada e ocupação atualizada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepartureOutcome' }
+              examples:
+                SPOT_REOPENED:
+                  value:
+                    interaction:
+                      id: 99999999-9999-4999-8999-999999999997
+                      kind: SPOT_APPLICATION
+                      status: CLOSED
+                      closeReason: PARTICIPANT_LEFT
+                      gameId: 11111111-1111-4111-8111-111111111111
+                      publicationId: 44444444-4444-4444-8444-444444444444
+                      availabilityId: null
+                      initiatorId: 88888888-8888-4888-8888-888888888888
+                      recipientId: 77777777-7777-4777-8777-777777777777
+                      positionIds: [55555555-5555-4555-8555-555555555555]
+                      createdAt: '2026-11-29T20:00:00Z'
+                      expiresAt: '2026-11-29T20:20:00Z'
+                      acceptedAt: '2026-11-29T20:15:00Z'
+                      closedAt: '2026-11-29T20:20:00Z'
+                    publication:
+                      id: 44444444-4444-4444-8444-444444444444
+                      kind: SPOT_GROUP
+                      ownerId: 77777777-7777-4777-8777-777777777777
+                      gameId: 11111111-1111-4111-8111-111111111111
+                      modeId: 22222222-2222-4222-8222-222222222222
+                      status: OPEN
+                      closeReason: null
+                      positions:
+                        - id: 55555555-5555-4555-8555-555555555555
+                          roleId: 33333333-3333-4333-8333-333333333333
+                          quantity: 1
+                          open: 1
+                          requirements: {}
+                      revision: 3
+                      createdAt: '2026-11-29T20:00:00Z'
+                      expiresAt: '2026-11-29T20:40:00Z'
+                SPOT_NOT_REOPENED_AFTER_LIMIT:
+                  value:
+                    interaction:
+                      id: 99999999-9999-4999-8999-999999999997
+                      kind: SPOT_APPLICATION
+                      status: CLOSED
+                      closeReason: PARTICIPANT_LEFT
+                      gameId: 11111111-1111-4111-8111-111111111111
+                      publicationId: 44444444-4444-4444-8444-444444444444
+                      availabilityId: null
+                      initiatorId: 88888888-8888-4888-8888-888888888888
+                      recipientId: 77777777-7777-4777-8777-777777777777
+                      positionIds: [55555555-5555-4555-8555-555555555555]
+                      createdAt: '2026-11-29T20:00:00Z'
+                      expiresAt: '2026-11-29T20:20:00Z'
+                      acceptedAt: '2026-11-29T20:15:00Z'
+                      closedAt: '2026-11-29T20:46:00Z'
+                    publication:
+                      id: 44444444-4444-4444-8444-444444444444
+                      kind: SPOT_GROUP
+                      ownerId: 77777777-7777-4777-8777-777777777777
+                      gameId: 11111111-1111-4111-8111-111111111111
+                      modeId: 22222222-2222-4222-8222-222222222222
+                      status: EXPIRED
+                      closeReason: null
+                      positions:
+                        - id: 55555555-5555-4555-8555-555555555555
+                          roleId: 33333333-3333-4333-8333-333333333333
+                          quantity: 1
+                          open: 1
+                          requirements: {}
+                      revision: 3
+                      createdAt: '2026-11-29T20:00:00Z'
+                      expiresAt: '2026-11-29T20:20:00Z'
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/interactions/{interactionId}/reconfirm:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    post:
+      tags: [Matchmaking]
+      operationId: reconfirmApplication
+      summary: Reconfirmar candidatura elegível após reabertura pontual
+      x-buddyup-implementation: planned
+      description: Só RECONFIRMATION_REQUIRED volta a PENDING após nova verificação de elegibilidade.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Candidatura novamente pendente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interaction' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+  /v1/interactions/{interactionId}/remove:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    post:
+      tags: [Matchmaking]
+      operationId: removeAcceptedParticipant
+      summary: Remover participante aceito de uma publicação própria
+      x-buddyup-implementation: planned
+      description: >-
+        Libera a posição e avisa o participante. Se a publicação pontual estava FULL
+        e a remoção ocorre até 30 minutos após o aceite, reabre por 20 minutos.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Remoção registrada e ocupação atualizada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepartureOutcome' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
 components:
   securitySchemes:
     webSession:
@@ -924,6 +1678,60 @@ components:
           schema:
             $ref: '#/components/schemas/ApiProblem'
           example: { type: 'about:blank', title: Conflict, status: 409, code: ACCOUNT_DATA_CONFLICT }
+    MatchmakingValidationFailed:
+      description: Campos ausentes, referência inválida ou combinação de campos incompatível com o fluxo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Bad Request, status: 400, code: VALIDATION_FAILED }
+    MatchmakingForbidden:
+      description: A sessão não pertence ao autor ou participante autorizado, ou a prova CSRF é inválida.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Forbidden, status: 403, code: ACTION_FORBIDDEN }
+    MatchmakingNotFound:
+      description: Recurso inexistente ou invisível para a pessoa autenticada.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            PUBLICATION_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: PUBLICATION_NOT_FOUND }
+            AVAILABILITY_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: AVAILABILITY_NOT_FOUND }
+            INTERACTION_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: INTERACTION_NOT_FOUND }
+    MatchmakingStateConflict:
+      description: Estado ou prazo impede a ação; quando aplicável, `current` traz o estado atualizado.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/MatchmakingStateProblem' }
+          examples:
+            SLOT_UNAVAILABLE:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                code: SLOT_UNAVAILABLE
+                current: { status: FULL, openSlots: 0, revision: 2 }
+            INTERACTION_EXPIRED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: INTERACTION_EXPIRED }
+    MatchmakingIncompatible:
+      description: Incompatibilidade comprovada pelo catálogo ou pelos requisitos da posição.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/MatchmakingStateProblem' }
+          examples:
+            INCOMPATIBLE_REQUIREMENTS:
+              value: { type: 'about:blank', title: Unprocessable Content, status: 422, code: INCOMPATIBLE_REQUIREMENTS }
+            REQUIREMENTS_CHANGED:
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                code: INCOMPATIBLE_REQUIREMENTS
+                current: { status: CLOSED, closeReason: REQUIREMENTS_CHANGED }
   parameters:
     IdentityProvider:
       name: provider
@@ -952,6 +1760,21 @@ components:
         default: 20
     ModeId:
       name: modeId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PublicationId:
+      name: publicationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AvailabilityId:
+      name: availabilityId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InteractionId:
+      name: interactionId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -1295,6 +2118,214 @@ components:
         reasons:
           type: array
           items: { type: string }
+    PublicationKind:
+      type: string
+      enum: [SPOT_GROUP, RECURRING_RECRUITMENT]
+    PublicationStatus:
+      type: string
+      enum: [OPEN, FULL, CLOSED, EXPIRED]
+    PositionRequirements:
+      type: object
+      description: >-
+        Em cada lista informada, basta uma opção compatível; entre listas,
+        todas as categorias informadas devem ser satisfeitas.
+        Valores ausentes não restringem. A compatibilidade usa o catálogo vigente.
+      properties:
+        platformIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        rankIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        serverIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        microphoneRequired:
+          type: boolean
+          description: Preferência declarada; se não houver dado verificável da pessoa, gera aviso.
+    PublicationPositionInput:
+      type: object
+      required: [quantity]
+      properties:
+        roleId:
+          type: [string, 'null']
+          format: uuid
+          description: Obrigatório quando o modo usa funções; nulo quando usa apenas quantidade.
+        quantity: { type: integer, minimum: 1 }
+        requirements: { $ref: '#/components/schemas/PositionRequirements' }
+    CreatePublication:
+      type: object
+      required: [kind, gameId, modeId, positions]
+      properties:
+        kind: { $ref: '#/components/schemas/PublicationKind' }
+        gameId: { type: string, format: uuid }
+        modeId: { type: string, format: uuid }
+        positions:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/PublicationPositionInput' }
+    UpdatePublication:
+      type: object
+      required: [revision, positions]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        positions:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/PublicationPositionInput' }
+    PublicationPosition:
+      type: object
+      required: [id, roleId, quantity, open, requirements]
+      properties:
+        id: { type: string, format: uuid }
+        roleId:
+          type: [string, 'null']
+          format: uuid
+        quantity: { type: integer, minimum: 1 }
+        open: { type: integer, minimum: 0 }
+        requirements: { $ref: '#/components/schemas/PositionRequirements' }
+    Publication:
+      type: object
+      required: [id, kind, ownerId, gameId, modeId, status, closeReason, positions, revision, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/PublicationKind' }
+        ownerId: { type: string, format: uuid }
+        gameId: { type: string, format: uuid }
+        modeId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/PublicationStatus' }
+        closeReason:
+          type: [string, 'null']
+          enum: [null, AUTHOR_CLOSED, GAME_REMOVED, MODE_DISABLED, ACCOUNT_DELETED]
+        positions:
+          type: array
+          items: { $ref: '#/components/schemas/PublicationPosition' }
+        revision: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    AvailabilityKind:
+      type: string
+      enum: [SPOT_PLAYER, RECURRING_PLAYER]
+    AvailabilityStatus:
+      type: string
+      enum: [ACTIVE, CLOSED, EXPIRED]
+    CreateAvailability:
+      type: object
+      required: [kind, gameIds]
+      properties:
+        kind: { $ref: '#/components/schemas/AvailabilityKind' }
+        gameIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, format: uuid }
+    Availability:
+      type: object
+      required: [id, kind, playerId, gameId, status, closeReason, revision, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/AvailabilityKind' }
+        playerId: { type: string, format: uuid }
+        gameId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/AvailabilityStatus' }
+        closeReason:
+          type: [string, 'null']
+          enum: [null, PLAYER_CANCELLED, INVITATION_ACCEPTED, GAME_REMOVED, ACCOUNT_DELETED]
+        revision: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    AvailabilityBatch:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Availability' }
+    ApplicationRequest:
+      type: object
+      required: [positionIds]
+      properties:
+        positionIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Posições para as quais a pessoa aceita ser considerada.
+          items: { type: string, format: uuid }
+    InvitationKind:
+      type: string
+      enum: [SPOT, RECURRING]
+    CreateInvitation:
+      type: object
+      required: [kind, availabilityId, gameId]
+      properties:
+        kind: { $ref: '#/components/schemas/InvitationKind' }
+        availabilityId: { type: string, format: uuid }
+        gameId: { type: string, format: uuid }
+        publicationId:
+          type: [string, 'null']
+          format: uuid
+          description: Opcional para convite pontual; obrigatório para convite recorrente.
+        positionId:
+          type: [string, 'null']
+          format: uuid
+          description: Obrigatório quando há publicação e posição vinculadas.
+    InteractionKind:
+      type: string
+      enum: [SPOT_APPLICATION, SPOT_INVITATION, RECURRING_APPLICATION, RECURRING_INVITATION]
+    InteractionStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED, CANCELLED, CLOSED, EXPIRED, RECONFIRMATION_REQUIRED]
+    Interaction:
+      type: object
+      required: [id, kind, status, closeReason, gameId, publicationId, availabilityId, initiatorId, recipientId, positionIds, createdAt, expiresAt, acceptedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/InteractionKind' }
+        status: { $ref: '#/components/schemas/InteractionStatus' }
+        closeReason:
+          type: [string, 'null']
+          enum: [null, RECIPIENT_DECLINED, ACTOR_CANCELLED, PARTICIPANT_LEFT, AUTHOR_REMOVED, SLOT_FILLED, REQUIREMENTS_CHANGED, PUBLICATION_CLOSED, AVAILABILITY_CANCELLED, GAME_REMOVED, MODE_DISABLED, OTHER_INVITATION_ACCEPTED]
+        gameId: { type: string, format: uuid }
+        publicationId: { type: [string, 'null'], format: uuid }
+        availabilityId: { type: [string, 'null'], format: uuid }
+        initiatorId: { type: string, format: uuid }
+        recipientId: { type: string, format: uuid }
+        positionIds:
+          type: array
+          items: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        acceptedAt: { type: [string, 'null'], format: date-time }
+        closedAt:
+          type: string
+          format: date-time
+          description: Instante de encerramento, presente quando o status é CLOSED.
+    DepartureOutcome:
+      type: object
+      required: [interaction, publication]
+      properties:
+        interaction: { $ref: '#/components/schemas/Interaction' }
+        publication:
+          description: Estado atualizado; nulo para convite direto sem publicação.
+          oneOf:
+            - $ref: '#/components/schemas/Publication'
+            - type: 'null'
+    MatchmakingStateProblem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code: { type: string }
+        detail: { type: string }
+        current:
+          type: object
+          description: Estado atualizado do recurso quando útil para refazer a ação.
+          additionalProperties: true
     AcceptedInteraction:
       type: object
       required: [id, status]
