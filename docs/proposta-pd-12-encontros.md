@@ -1,6 +1,6 @@
 # Proposta PD-12: contratos dos quatro fluxos de encontro
 
-**Estado:** proposta para a [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). As seções marcadas como **decisão pendente** não devem ser publicadas como regra definitiva no OpenAPI antes da aprovação no card. A API atual contém somente o aceite genérico planejado.
+**Estado:** decisões de comportamento confirmadas para a [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30); exemplos de contrato aguardam aprovação no card. A API da `main` contém somente o aceite genérico planejado.
 
 ## Fontes e alcance
 
@@ -33,15 +33,17 @@ Uma publicação usa `modeId` ativo e posições vinculadas ao modo. Para modos 
 
 O cadastro dos dados de jogo da pessoa pertence à [PERF-01 / #26](https://github.com/lucasccesar/BuddyUp/issues/26). A API de elegibilidade da #22 retorna `UNVERIFIED` com `canProceed: true` para rank ausente e regras textuais que não consegue conferir. A proposta mantém esse comportamento ao criar e aceitar interações; uma incompatibilidade comprovada continua bloqueando.
 
+Em requisitos que oferecem várias plataformas, ranks ou servidores, uma opção compatível satisfaz a respectiva lista. As categorias informadas devem ser satisfeitas em conjunto. Uma lista ausente não restringe a candidatura.
+
 ## Modelo de estado proposto
 
 | Recurso | Estados públicos | Transições e motivos relevantes |
 | --- | --- | --- |
 | Publicação | `OPEN`, `FULL`, `CLOSED`, `EXPIRED` | Criar → `OPEN`; último aceite → `FULL`; encerramento explícito, jogo removido, modo desativado ou conta encerrada → `CLOSED` com `closeReason`; vencimento → `EXPIRED`. Saída elegível pode reabrir `FULL` para `OPEN`. |
-| Item de disponibilidade | `ACTIVE`, `CLOSED`, `EXPIRED` | Criar/renovar → `ACTIVE`; cancelamento, aceite ou remoção do jogo → `CLOSED` com motivo; vencimento → `EXPIRED`. A disponibilidade expirada não invalida convite independente ainda vigente. |
+| Item de disponibilidade | `ACTIVE`, `CLOSED`, `EXPIRED` | Criar/renovar → `ACTIVE`; cancelamento, aceite ou remoção do jogo → `CLOSED` com motivo; vencimento → `EXPIRED`. A disponibilidade expirada não invalida convite independente ainda vigente; cancelamento manual encerra convites pendentes vinculados. |
 | Candidatura ou convite | `PENDING`, `ACCEPTED`, `DECLINED`, `CANCELLED`, `CLOSED`, `EXPIRED`, `RECONFIRMATION_REQUIRED` | Candidatura lotada ou incompatível fecha com motivo. Se a publicação pontual reabrir, candidaturas elegíveis fechadas por lotação passam para reconfirmação, nunca voltam automaticamente a `PENDING`. |
 
-`status` descreve a ação ainda possível; `closeReason` explica um encerramento. O histórico mantém `acceptedAt`, `closedAt` e `expiresAt` quando relevantes. A resposta deve incluir um `revision` monotônico para o cliente detectar uma visão antiga; a transação do servidor continua sendo a garantia contra dois aceites da última posição. Um convite pendente nunca diminui `openSlots`.
+`status` descreve a ação ainda possível; `closeReason` explica um encerramento. A interação expõe `acceptedAt` e `expiresAt` quando relevantes. Publicações e disponibilidades incluem `revision` monotônico para o cliente detectar uma visão antiga; a transação do servidor continua sendo a garantia contra dois aceites da última posição. Um convite pendente nunca diminui `openSlots`.
 
 ### Janela da conversa vinculada
 
@@ -55,7 +57,7 @@ Uma conversa encerrada continua visível por 30 min, mas não aceita novas mensa
 
 ## Operações HTTP propostas
 
-Os nomes abaixo são candidatos para o OpenAPI da #30. Os detalhes de campos, exemplos e erros serão versionados depois de fechar as decisões pendentes.
+Estas operações e seus campos foram adicionados ao OpenAPI da branch da #30 como contrato planejado. A implementação ocorre nas issues de cada fluxo.
 
 | Operação | Finalidade |
 | --- | --- |
@@ -67,9 +69,12 @@ Os nomes abaixo são candidatos para o OpenAPI da #30. Os detalhes de campos, ex
 | `POST /v1/publications/{id}/reopen` | Reabrir manualmente recrutamento recorrente; reabertura pontual por saída elegível ocorre no comando de saída. |
 | `POST /v1/publications/{id}/applications` | Candidatar-se às posições compatíveis; cria interação e conversa privada. |
 | `POST /v1/availabilities` | Ativar itens de disponibilidade por jogo para um dos dois fluxos. |
+| `GET /v1/availabilities` e `GET /v1/availabilities/{id}` | Consultar os próprios itens e seus prazos, ou o item visível na descoberta. |
 | `POST /v1/availabilities/{id}/renew` e `DELETE /v1/availabilities/{id}` | Renovar ou cancelar itens ativos. |
 | `POST /v1/invitations` | Convidar pessoa disponível, com ou sem vaga conforme o fluxo. |
-| `POST /v1/interactions/{id}/accept`, `/decline`, `/cancel`, `/leave`, `/reconfirm` | Decidir, cancelar antes do aceite, sair depois do aceite ou reconfirmar conforme ator e estado. O aceite existente no OpenAPI será ampliado, sem renomear a rota. |
+| `POST /v1/interactions/{id}/accept`, `/decline`, `/cancel`, `/leave`, `/remove`, `/reconfirm` | Decidir, cancelar antes do aceite, sair ou remover depois do aceite, ou reconfirmar conforme ator e estado. O aceite existente no OpenAPI será ampliado, sem renomear a rota. |
+
+`/leave` e `/remove` retornam a interação e a publicação atualizada na mesma resposta; para convite direto sem publicação, o segundo campo é nulo. Assim o cliente sabe se a saída reabriu uma posição e qual é o novo `expiresAt`.
 
 Comandos inválidos retornam `application/problem+json`. Proposta de códigos estáveis: `PUBLICATION_NOT_FOUND`, `AVAILABILITY_NOT_FOUND`, `INTERACTION_NOT_FOUND` (`404` para recurso inexistente ou invisível); `ACTION_FORBIDDEN` (`403`); `PUBLICATION_LIMIT_REACHED`, `INTERACTION_EXPIRED`, `SLOT_UNAVAILABLE`, `STATE_CONFLICT` (`409`); `INCOMPATIBLE_REQUIREMENTS` (`422`). Uma incompatibilidade comprovada bloqueia o aceite. Dados que o catálogo não consegue verificar geram aviso conforme a [decisão da #22](catalogo-elegibilidade.md), sem afirmar compatibilidade definitiva.
 
@@ -81,7 +86,7 @@ Criação de uma publicação pontual com uma posição por função:
 POST /v1/publications
 Content-Type: application/json
 
-{"kind":"SPOT_GROUP","gameId":"11111111-1111-4111-8111-111111111111","modeId":"22222222-2222-4222-8222-222222222222","positions":[{"roleId":"33333333-3333-4333-8333-333333333333","count":1}]}
+{"kind":"SPOT_GROUP","gameId":"11111111-1111-4111-8111-111111111111","modeId":"22222222-2222-4222-8222-222222222222","positions":[{"roleId":"33333333-3333-4333-8333-333333333333","quantity":1}]}
 ```
 
 ```http
@@ -89,7 +94,7 @@ HTTP/1.1 201 Created
 Location: /v1/publications/44444444-4444-4444-8444-444444444444
 Content-Type: application/json
 
-{"id":"44444444-4444-4444-8444-444444444444","kind":"SPOT_GROUP","status":"OPEN","gameId":"11111111-1111-4111-8111-111111111111","modeId":"22222222-2222-4222-8222-222222222222","positions":[{"id":"55555555-5555-4555-8555-555555555555","roleId":"33333333-3333-4333-8333-333333333333","total":1,"open":1}],"revision":1,"expiresAt":"2026-11-29T20:20:00Z"}
+{"id":"44444444-4444-4444-8444-444444444444","kind":"SPOT_GROUP","ownerId":"77777777-7777-4777-8777-777777777777","status":"OPEN","closeReason":null,"gameId":"11111111-1111-4111-8111-111111111111","modeId":"22222222-2222-4222-8222-222222222222","positions":[{"id":"55555555-5555-4555-8555-555555555555","roleId":"33333333-3333-4333-8333-333333333333","quantity":1,"open":1,"requirements":{}}],"revision":1,"createdAt":"2026-11-29T20:00:00Z","expiresAt":"2026-11-29T20:20:00Z"}
 ```
 
 Aceite concorrente depois de outra pessoa ocupar a última posição:
@@ -123,11 +128,15 @@ Os UUIDs e horários acima são fictícios. Esses exemplos definem a forma propo
 6. **Recrutamento recorrente:** aceite ocupa uma posição e deixa pendentes as candidaturas compatíveis com outras posições. A reabertura manual inicia prazo novo de 7 dias. Convite para pessoa disponível exige vaga publicada e dura no máximo 3 dias.
 7. **Catálogo:** plataforma explicitamente indisponível ou modo desativado impede publicação ou aceite. Rank ausente e regra textual não verificável geram aviso; o servidor revalida no aceite para não confiar em dados antigos.
 8. **Renovação antecipada:** para um item pontual que venceria às 18:00, uma confirmação às 17:55 propõe novo vencimento às 18:20, preservando os 5 min restantes e somando 20 min. No fluxo recorrente, soma 7 dias ao vencimento anterior. Jobs de expiração do ciclo antigo não encerram o recurso renovado.
+9. **Cancelamento manual:** ao cancelar disponibilidade ativa, ela fica `CLOSED` com `PLAYER_CANCELLED`; convites pendentes vinculados ficam `CLOSED` com `AVAILABILITY_CANCELLED`. Se o item apenas vencer, convites já enviados preservam seu próprio prazo.
+10. **Alternativas de requisito:** uma vaga com plataformas PC ou console e ranks Ouro ou Platina admite uma opção de cada lista; uma plataforma compatível sem rank compatível não satisfaz a vaga. Dado sem verificação recebe aviso conforme a #22.
 
-## Decisões pendentes para aprovação
+## Decisões PD-12 confirmadas
 
-1. **Saída depois da lotação:** por quanto tempo uma pessoa aceita pode sair ou ser removida de forma a reabrir automaticamente uma publicação pontual `FULL`? Proposta: permitir enquanto a janela da conversa daquele aceite estiver aberta (30 min). Depois, a publicação permanece encerrada e o autor cria outra.
-2. **Mudança da pessoa candidata:** se plataforma, rank ou função informada mudar depois da candidatura, a proposta é revalidar no aceite. Se houver incompatibilidade comprovada, retornar `422` e fechar a candidatura com `REQUIREMENTS_CHANGED`; informação não verificável mantém aviso. A edição da publicação continua fechando imediatamente apenas pedidos sem opção compatível, como exige a #32.
-3. **Convite recorrente após o status vencer:** a #36 fixa até 3 dias para o convite, mas não diz se o fim da disponibilidade de 7 dias o cancela. Proposta: manter o convite válido até seu próprio prazo, como no convite pontual; ao aceitar, encerrar apenas o jogo associado.
+1. **Saída depois da lotação:** uma saída ou remoção de pessoa aceita pode reabrir automaticamente a publicação pontual `FULL` até 30 min após aquele aceite. Depois disso, a publicação não reabre por essa saída; o autor pode criar outra.
+2. **Mudança da pessoa candidata:** plataforma, rank e função são revalidados no aceite. Uma incompatibilidade comprovada retorna `422 INCOMPATIBLE_REQUIREMENTS` e encerra a candidatura com `closeReason: REQUIREMENTS_CHANGED`; informação não verificável mantém aviso. A edição da publicação fecha imediatamente apenas pedidos sem opção compatível, como exige a #32.
+3. **Convite recorrente após o status vencer:** convite já enviado permanece válido até seu próprio prazo, de até 3 dias, mesmo se o item de disponibilidade expirar antes. O aceite encerra apenas o jogo associado.
+4. **Cancelamento manual da disponibilidade:** convites pendentes vinculados ao item são encerrados; o vencimento automático, sem ação da pessoa, não os encerra.
+5. **Alternativas de requisitos:** uma opção compatível de cada lista informada é suficiente; todas as categorias informadas precisam ser satisfeitas.
 
-Após aprovar essas três escolhas, atualizar o OpenAPI com esquemas por tipo, exemplos de respostas e testes de contrato/mocks; registrar as decisões no card da #30. A issue só se conclui com contrato versionado **e** exemplos aprovados.
+As cinco escolhas foram confirmadas pelo usuário em 29/11/2026. O OpenAPI inclui esquemas por tipo, exemplos de respostas e testes de contrato/mocks. A issue só se conclui com contrato versionado **e** exemplos aprovados no card.

@@ -409,6 +409,239 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publicar vagas pontuais ou recrutamento recorrente
+         * @description Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias.
+         */
+        post: operations["createPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/publications/{publicationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        /** Consultar publicação e posições atualizadas */
+        get: operations["getPublication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar posições e requisitos de uma publicação
+         * @description Preserva candidaturas que ainda têm posição compatível. Encerra as que perderam todas as opções com closeReason REQUIREMENTS_CHANGED.
+         */
+        patch: operations["updatePublication"];
+        trace?: never;
+    };
+    "/v1/publications/{publicationId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Encerrar publicação própria */
+        post: operations["closePublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/publications/{publicationId}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renovar anúncio recorrente próprio
+         * @description Soma 7 dias ao vencimento atual e preserva o tempo restante.
+         */
+        post: operations["renewPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/publications/{publicationId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reabrir manualmente recrutamento recorrente próprio
+         * @description Inicia novo prazo de 7 dias. A reabertura pontual decorre da saída elegível.
+         */
+        post: operations["reopenRecruitmentPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/publications/{publicationId}/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Candidatar-se a uma ou mais posições compatíveis
+         * @description Cria interação pendente e conversa privada com o autor.
+         */
+        post: operations["applyToPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/availabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar disponibilidades próprias por jogo */
+        get: operations["listOwnAvailabilities"];
+        put?: never;
+        /**
+         * Ativar disponibilidade pontual ou recorrente por jogo
+         * @description Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias. Um convite enviado enquanto o item está ativo tem prazo próprio.
+         */
+        post: operations["createAvailabilities"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/availabilities/{availabilityId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                availabilityId: components["parameters"]["AvailabilityId"];
+            };
+            cookie?: never;
+        };
+        /** Consultar disponibilidade por jogo */
+        get: operations["getAvailability"];
+        put?: never;
+        post?: never;
+        /**
+         * Encerrar disponibilidade própria por jogo
+         * @description O cancelamento manual encerra os convites pendentes vinculados ao item com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item preserva os convites já enviados até o prazo próprio de cada convite.
+         */
+        delete: operations["cancelAvailability"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/availabilities/{availabilityId}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                availabilityId: components["parameters"]["AvailabilityId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar e renovar disponibilidade própria
+         * @description Soma 20 minutos ou 7 dias ao vencimento atual, conforme o fluxo, preservando o tempo restante. Um job do ciclo anterior não encerra o item renovado.
+         */
+        post: operations["renewAvailability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enviar convite para pessoa disponível
+         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente; o vencimento da disponibilidade não encerra o convite já enviado.
+         */
+        post: operations["createInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/interactions/{interactionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        /** Consultar estado e prazo de candidatura ou convite */
+        get: operations["getInteraction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/interactions/{interactionId}/accept": {
         parameters: {
             query?: never;
@@ -420,9 +653,113 @@ export interface paths {
         put?: never;
         /**
          * Aceitar uma candidatura ou um convite
-         * @description Requer sessão e autorização sobre a interação.
+         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso.
          */
         post: operations["acceptInteraction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/interactions/{interactionId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recusar candidatura ou convite pendente */
+        post: operations["declineInteraction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/interactions/{interactionId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancelar candidatura ou convite pendente enviado por si */
+        post: operations["cancelInteraction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/interactions/{interactionId}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desistir de uma posição após o aceite
+         * @description Se a publicação pontual estiver OPEN, devolve a posição sem alterar o prazo. Se estiver FULL e a saída ocorrer até 30 minutos após o aceite, reabre com novo prazo de 20 minutos e exige reconfirmação dos candidatos elegíveis. Após esse limite, a saída não reabre automaticamente a publicação.
+         */
+        post: operations["leaveAcceptedInteraction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/interactions/{interactionId}/reconfirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconfirmar candidatura elegível após reabertura pontual
+         * @description Só RECONFIRMATION_REQUIRED volta a PENDING após nova verificação de elegibilidade.
+         */
+        post: operations["reconfirmApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/interactions/{interactionId}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remover participante aceito de uma publicação própria
+         * @description Libera a posição e avisa o participante. Se a publicação pontual estava FULL e a remoção ocorre até 30 minutos após o aceite, reabre por 20 minutos.
+         */
+        post: operations["removeAcceptedParticipant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -665,6 +1002,165 @@ export interface components {
             canProceed: boolean;
             reasons: string[];
         };
+        /** @enum {string} */
+        PublicationKind: "SPOT_GROUP" | "RECURRING_RECRUITMENT";
+        /** @enum {string} */
+        PublicationStatus: "OPEN" | "FULL" | "CLOSED" | "EXPIRED";
+        /** @description Em cada lista informada, basta uma opção compatível; entre listas, todas as categorias informadas devem ser satisfeitas. Valores ausentes não restringem. A compatibilidade usa o catálogo vigente. */
+        PositionRequirements: {
+            platformIds?: string[];
+            rankIds?: string[];
+            serverIds?: string[];
+            /** @description Preferência declarada; se não houver dado verificável da pessoa, gera aviso. */
+            microphoneRequired?: boolean;
+        };
+        PublicationPositionInput: {
+            /**
+             * Format: uuid
+             * @description Obrigatório quando o modo usa funções; nulo quando usa apenas quantidade.
+             */
+            roleId?: string | null;
+            quantity: number;
+            requirements?: components["schemas"]["PositionRequirements"];
+        };
+        CreatePublication: {
+            kind: components["schemas"]["PublicationKind"];
+            /** Format: uuid */
+            gameId: string;
+            /** Format: uuid */
+            modeId: string;
+            positions: components["schemas"]["PublicationPositionInput"][];
+        };
+        UpdatePublication: {
+            revision: number;
+            positions: components["schemas"]["PublicationPositionInput"][];
+        };
+        PublicationPosition: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            roleId: string | null;
+            quantity: number;
+            open: number;
+            requirements: components["schemas"]["PositionRequirements"];
+        };
+        Publication: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PublicationKind"];
+            /** Format: uuid */
+            ownerId: string;
+            /** Format: uuid */
+            gameId: string;
+            /** Format: uuid */
+            modeId: string;
+            status: components["schemas"]["PublicationStatus"];
+            /** @enum {string|null} */
+            closeReason: null | "AUTHOR_CLOSED" | "GAME_REMOVED" | "MODE_DISABLED" | "ACCOUNT_DELETED";
+            positions: components["schemas"]["PublicationPosition"][];
+            revision: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @enum {string} */
+        AvailabilityKind: "SPOT_PLAYER" | "RECURRING_PLAYER";
+        /** @enum {string} */
+        AvailabilityStatus: "ACTIVE" | "CLOSED" | "EXPIRED";
+        CreateAvailability: {
+            kind: components["schemas"]["AvailabilityKind"];
+            gameIds: string[];
+        };
+        Availability: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AvailabilityKind"];
+            /** Format: uuid */
+            playerId: string;
+            /** Format: uuid */
+            gameId: string;
+            status: components["schemas"]["AvailabilityStatus"];
+            /** @enum {string|null} */
+            closeReason: null | "PLAYER_CANCELLED" | "INVITATION_ACCEPTED" | "GAME_REMOVED" | "ACCOUNT_DELETED";
+            revision: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        AvailabilityBatch: {
+            items: components["schemas"]["Availability"][];
+        };
+        ApplicationRequest: {
+            /** @description Posições para as quais a pessoa aceita ser considerada. */
+            positionIds: string[];
+        };
+        /** @enum {string} */
+        InvitationKind: "SPOT" | "RECURRING";
+        CreateInvitation: {
+            kind: components["schemas"]["InvitationKind"];
+            /** Format: uuid */
+            availabilityId: string;
+            /** Format: uuid */
+            gameId: string;
+            /**
+             * Format: uuid
+             * @description Opcional para convite pontual; obrigatório para convite recorrente.
+             */
+            publicationId?: string | null;
+            /**
+             * Format: uuid
+             * @description Obrigatório quando há publicação e posição vinculadas.
+             */
+            positionId?: string | null;
+        };
+        /** @enum {string} */
+        InteractionKind: "SPOT_APPLICATION" | "SPOT_INVITATION" | "RECURRING_APPLICATION" | "RECURRING_INVITATION";
+        /** @enum {string} */
+        InteractionStatus: "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "CLOSED" | "EXPIRED" | "RECONFIRMATION_REQUIRED";
+        Interaction: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["InteractionKind"];
+            status: components["schemas"]["InteractionStatus"];
+            /** @enum {string|null} */
+            closeReason: null | "RECIPIENT_DECLINED" | "ACTOR_CANCELLED" | "PARTICIPANT_LEFT" | "AUTHOR_REMOVED" | "SLOT_FILLED" | "REQUIREMENTS_CHANGED" | "PUBLICATION_CLOSED" | "AVAILABILITY_CANCELLED" | "GAME_REMOVED" | "MODE_DISABLED" | "OTHER_INVITATION_ACCEPTED";
+            /** Format: uuid */
+            gameId: string;
+            /** Format: uuid */
+            publicationId: string | null;
+            /** Format: uuid */
+            availabilityId: string | null;
+            /** Format: uuid */
+            initiatorId: string;
+            /** Format: uuid */
+            recipientId: string;
+            positionIds: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            acceptedAt: string | null;
+        };
+        DepartureOutcome: {
+            interaction: components["schemas"]["Interaction"];
+            /** @description Estado atualizado; nulo para convite direto sem publicação. */
+            publication: components["schemas"]["Publication"] | null;
+        };
+        MatchmakingStateProblem: {
+            /** Format: uri-reference */
+            type: string;
+            title: string;
+            status: number;
+            code: string;
+            detail?: string;
+            /** @description Estado atualizado do recurso quando útil para refazer a ação. */
+            current?: {
+                [key: string]: unknown;
+            };
+        };
         AcceptedInteraction: {
             /** Format: uuid */
             id: string;
@@ -855,6 +1351,67 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
+        /** @description Campos ausentes, referência inválida ou combinação de campos incompatível com o fluxo. */
+        MatchmakingValidationFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "VALIDATION_FAILED"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description A sessão não pertence ao autor ou participante autorizado, ou a prova CSRF é inválida. */
+        MatchmakingForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Forbidden",
+                 *       "status": 403,
+                 *       "code": "ACTION_FORBIDDEN"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Recurso inexistente ou invisível para a pessoa autenticada. */
+        MatchmakingNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Estado ou prazo impede a ação; quando aplicável, `current` traz o estado atualizado. */
+        MatchmakingStateConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["MatchmakingStateProblem"];
+            };
+        };
+        /** @description Incompatibilidade comprovada pelo catálogo ou pelos requisitos da posição. */
+        MatchmakingIncompatible: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["MatchmakingStateProblem"];
+            };
+        };
     };
     parameters: {
         IdentityProvider: "google" | "apple";
@@ -863,6 +1420,9 @@ export interface components {
         Cursor: string;
         Limit: number;
         ModeId: string;
+        PublicationId: string;
+        AvailabilityId: string;
+        InteractionId: string;
     };
     requestBodies: never;
     headers: {
@@ -1630,6 +2190,442 @@ export interface operations {
             };
         };
     };
+    createPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePublication"];
+            };
+        };
+        responses: {
+            /** @description Publicação criada. */
+            201: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Publication"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+        };
+    };
+    getPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Publicação visível para a pessoa autenticada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Publication"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            404: components["responses"]["MatchmakingNotFound"];
+        };
+    };
+    updatePublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePublication"];
+            };
+        };
+        responses: {
+            /** @description Publicação atualizada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Publication"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+        };
+    };
+    closePublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Publicação encerrada com motivo AUTHOR_CLOSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Publication"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    renewPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Anúncio renovado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Publication"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    reopenRecruitmentPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recrutamento reaberto. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Publication"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    applyToPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: components["parameters"]["PublicationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "positionIds": [
+                 *         "55555555-5555-4555-8555-555555555555"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApplicationRequest"];
+            };
+        };
+        responses: {
+            /** @description Candidatura criada. */
+            201: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "99999999-9999-4999-8999-999999999997",
+                     *       "kind": "SPOT_APPLICATION",
+                     *       "status": "PENDING",
+                     *       "closeReason": null,
+                     *       "gameId": "11111111-1111-4111-8111-111111111111",
+                     *       "publicationId": "44444444-4444-4444-8444-444444444444",
+                     *       "availabilityId": null,
+                     *       "initiatorId": "88888888-8888-4888-8888-888888888888",
+                     *       "recipientId": "77777777-7777-4777-8777-777777777777",
+                     *       "positionIds": [
+                     *         "55555555-5555-4555-8555-555555555555"
+                     *       ],
+                     *       "createdAt": "2026-11-29T20:00:00Z",
+                     *       "expiresAt": "2026-11-29T20:20:00Z",
+                     *       "acceptedAt": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Interaction"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+        };
+    };
+    listOwnAvailabilities: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["AvailabilityKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Itens da pessoa autenticada, inclusive estados finais recentes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityBatch"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+        };
+    };
+    createAvailabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAvailability"];
+            };
+        };
+        responses: {
+            /** @description Itens de disponibilidade criados. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityBatch"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    getAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                availabilityId: components["parameters"]["AvailabilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item visível para a pessoa autenticada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Availability"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            404: components["responses"]["MatchmakingNotFound"];
+        };
+    };
+    cancelAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                availabilityId: components["parameters"]["AvailabilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item encerrado com motivo PLAYER_CANCELLED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "66666666-6666-4666-8666-666666666666",
+                     *       "kind": "SPOT_PLAYER",
+                     *       "playerId": "88888888-8888-4888-8888-888888888888",
+                     *       "gameId": "11111111-1111-4111-8111-111111111111",
+                     *       "status": "CLOSED",
+                     *       "closeReason": "PLAYER_CANCELLED",
+                     *       "revision": 2,
+                     *       "createdAt": "2026-11-29T20:00:00Z",
+                     *       "expiresAt": "2026-11-29T20:20:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Availability"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    renewAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                availabilityId: components["parameters"]["AvailabilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item renovado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Availability"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    createInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvitation"];
+            };
+        };
+        responses: {
+            /** @description Convite pendente criado. */
+            201: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interaction"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+        };
+    };
+    getInteraction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Interação visível aos participantes autorizados. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "99999999-9999-4999-8999-999999999999",
+                     *       "kind": "SPOT_INVITATION",
+                     *       "status": "CLOSED",
+                     *       "closeReason": "AVAILABILITY_CANCELLED",
+                     *       "gameId": "11111111-1111-4111-8111-111111111111",
+                     *       "publicationId": null,
+                     *       "availabilityId": "66666666-6666-4666-8666-666666666666",
+                     *       "initiatorId": "77777777-7777-4777-8777-777777777777",
+                     *       "recipientId": "88888888-8888-4888-8888-888888888888",
+                     *       "positionIds": [],
+                     *       "createdAt": "2026-11-29T20:00:00Z",
+                     *       "expiresAt": "2026-11-29T20:30:00Z",
+                     *       "acceptedAt": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Interaction"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            404: components["responses"]["MatchmakingNotFound"];
+        };
+    };
     acceptInteraction: {
         parameters: {
             query?: never;
@@ -1707,40 +2703,139 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ApiProblem"];
                 };
             };
-            /** @description Conflito com o estado atual da interação ou da vaga */
-            409: {
+            409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+        };
+    };
+    declineInteraction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Interação recusada. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "type": "about:blank",
-                     *       "title": "Conflict",
-                     *       "status": 409,
-                     *       "code": "SLOT_UNAVAILABLE"
-                     *     }
-                     */
-                    "application/problem+json": components["schemas"]["ApiProblem"];
+                    "application/json": components["schemas"]["Interaction"];
                 };
             };
-            /** @description A solicitação é válida, mas as regras de elegibilidade impedem o aceite */
-            422: {
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    cancelInteraction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Interação cancelada antes do aceite. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "type": "about:blank",
-                     *       "title": "Unprocessable Content",
-                     *       "status": 422,
-                     *       "code": "INCOMPATIBLE_REQUIREMENTS"
-                     *     }
-                     */
-                    "application/problem+json": components["schemas"]["ApiProblem"];
+                    "application/json": components["schemas"]["Interaction"];
                 };
             };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    leaveAcceptedInteraction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saída registrada e ocupação atualizada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartureOutcome"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    reconfirmApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Candidatura novamente pendente. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interaction"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+        };
+    };
+    removeAcceptedParticipant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remoção registrada e ocupação atualizada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartureOutcome"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            409: components["responses"]["MatchmakingStateConflict"];
         };
     };
 }
