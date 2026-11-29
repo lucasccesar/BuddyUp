@@ -141,6 +141,30 @@ class PlayerProfileHttpTest {
 	}
 
 	@Test
+	@DisplayName("[updateProfile] Should Normalize Languages And Clear Optional Fields - When Values Are Replaced")
+	void shouldNormalizeLanguagesAndClearOptionalFieldsWhenValuesAreReplaced() throws Exception {
+		String nickname = "Normalize" + playerId.toString().substring(0, 8);
+		var initial = send("PUT", "/v1/profiles/me", profile(nickname), token);
+		assertThat(initial.statusCode()).isEqualTo(200);
+
+		var replacement = new HashMap<String, Object>();
+		replacement.put("name", "Player Test");
+		replacement.put("nickname", nickname);
+		replacement.put("region", "BR");
+		replacement.put("languages", List.of("pt-br", "pt-BR", "en-us"));
+		replacement.put("bio", null);
+		replacement.put("avatarUrl", null);
+		var updated = send("PUT", "/v1/profiles/me", replacement, token);
+		assertThat(updated.statusCode()).as(updated.body()).isEqualTo(200);
+		var body = json.readTree(updated.body());
+		assertThat(body.path("languages").toString()).isEqualTo("[\"en-US\",\"pt-BR\"]");
+		assertThat(body.path("bio").isNull()).isTrue();
+		assertThat(body.path("avatarUrl").isNull()).isTrue();
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.profile_language where profile_id = ?",
+				Integer.class, playerId)).isEqualTo(2);
+	}
+
+	@Test
 	@DisplayName("[saveGame] Should Keep One Game Profile With Independent Identifiers - When Two Platforms Are Supplied")
 	void shouldKeepOneGameProfileWithIndependentIdentifiersWhenTwoPlatformsAreSupplied() throws Exception {
 		var response = send("PUT", "/v1/profiles/me/games/" + gameId, gameBody("Riot#PC", "Riot#Console"), token);
@@ -218,12 +242,37 @@ class PlayerProfileHttpTest {
 	}
 
 	@Test
+	@DisplayName("[saveGame] Should Require Exactly One Primary Platform - When Saving Game Data")
+	void shouldRequireExactlyOnePrimaryPlatformWhenSavingGameData() throws Exception {
+		for (var body : List.of(gameBodyWithPrimary(false, false), gameBodyWithPrimary(true, true))) {
+			assertProblem(send("PUT", "/v1/profiles/me/games/" + gameId, body, token),
+					400, "VALIDATION_FAILED");
+		}
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.player_game_profile where account_id = ?",
+				Integer.class, playerId)).isZero();
+	}
+
+	@Test
+	@DisplayName("[saveGame] Should Reject Insecure Stats URL - When Saving A Platform")
+	void shouldRejectInsecureStatsUrlWhenSavingAPlatform() throws Exception {
+		var body = Map.of("platforms", List.of(
+				Map.of("platformId", pcId, "gameIdentifier", "Riot#PC", "primary", true,
+						"statsUrl", "http://stats.example.test/player")),
+				"roleIds", List.of(roleId), "metrics", List.of());
+		assertProblem(send("PUT", "/v1/profiles/me/games/" + gameId, body, token),
+				400, "VALIDATION_FAILED");
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.player_game_profile where account_id = ?",
+				Integer.class, playerId)).isZero();
+	}
+
+	@Test
 	@DisplayName("[ownProfile] Should Require Session And Protect Commands - When A Browser Or Stranger Calls")
 	void shouldRequireSessionAndProtectCommandsWhenBrowserOrStrangerCalls() throws Exception {
 		assertProblem(send("GET", "/v1/profiles/me", null, null), 401, "SESSION_REQUIRED");
 		assertProblem(send("PUT", "/v1/profiles/me", profile("Changed"), null), 401, "SESSION_REQUIRED");
 		UUID other = UUID.randomUUID();
 		account(other);
+		assertProblem(send("GET", "/v1/profiles/" + other, null, null), 401, "SESSION_REQUIRED");
 		var visible = send("GET", "/v1/profiles/" + other, null, token);
 		assertThat(visible.statusCode()).isEqualTo(200);
 		assertThat(json.readTree(visible.body()).path("playerId").asText()).isEqualTo(other.toString());
@@ -297,6 +346,13 @@ class PlayerProfileHttpTest {
 				Map.of("platformId", consoleId, "gameIdentifier", consoleIdentifier, "primary", false)),
 				"roleIds", List.of(roleId), "metrics", List.of(Map.of("modeId", modeId, "platformId", pcId,
 						"contextCode", "ranked", "metricType", "rank", "rankId", rankId)));
+	}
+
+	private Map<String, Object> gameBodyWithPrimary(boolean pcPrimary, boolean consolePrimary) {
+		return Map.of("platforms", List.of(
+				Map.of("platformId", pcId, "gameIdentifier", "Riot#PC", "primary", pcPrimary),
+				Map.of("platformId", consoleId, "gameIdentifier", "Riot#Console", "primary", consolePrimary)),
+				"roleIds", List.of(roleId), "metrics", List.of());
 	}
 
 	private UUID publicId(String type, UUID rawId) {
