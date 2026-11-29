@@ -8,19 +8,46 @@ permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Backend
+  changes:
+    name: Áreas alteradas
     runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.areas.outputs.backend }}
+      web: ${{ steps.areas.outputs.web }}
+      mobile: ${{ steps.areas.outputs.mobile }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_affected_areas.py'
+      - id: areas
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 .github/scripts/affected_areas.py "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir seleção de áreas
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: test "$CHANGES_RESULT" = success
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.backend == 'true'
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
+        if: needs.changes.outputs.backend == 'true'
         with:
           node-version: '>=24.18.0 <25'
           cache: npm
           cache-dependency-path: api/package-lock.json
       - name: Verificar contrato OpenAPI
+        if: needs.changes.outputs.backend == 'true'
         working-directory: api
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -31,14 +58,17 @@ jobs:
           npm test
           npm run check:compatibility -- "$BASE_SHA"
       - uses: actions/setup-java@v6
+        if: needs.changes.outputs.backend == 'true'
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
           cache-dependency-path: backend/pom.xml
       - run: sh ./mvnw -B verify
+        if: needs.changes.outputs.backend == 'true'
         working-directory: backend
       - name: Verificar carga inicial do catálogo
+        if: needs.changes.outputs.backend == 'true'
         working-directory: backend
         run: |
           python3 -m venv "$RUNNER_TEMP/buddyup-catalog-venv"
@@ -47,35 +77,58 @@ jobs:
 
   web:
     name: Web
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+      - name: Conferir seleção de áreas
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: test "$CHANGES_RESULT" = success
       - uses: actions/setup-node@v7
+        if: needs.changes.outputs.web == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+        if: needs.changes.outputs.web == 'true'
       - run: npm run lint
+        if: needs.changes.outputs.web == 'true'
+      - run: npm run typecheck
+        if: needs.changes.outputs.web == 'true'
       - run: npm run build
+        if: needs.changes.outputs.web == 'true'
 
   mobile:
     name: Mobile
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v7
+      - name: Conferir seleção de áreas
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: test "$CHANGES_RESULT" = success
       - uses: actions/setup-node@v7
+        if: needs.changes.outputs.mobile == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
+        if: needs.changes.outputs.mobile == 'true'
       - run: npm run lint
+        if: needs.changes.outputs.mobile == 'true'
       - run: npm run typecheck
+        if: needs.changes.outputs.mobile == 'true'
       - run: npx expo export --platform all
+        if: needs.changes.outputs.mobile == 'true'

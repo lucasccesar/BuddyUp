@@ -1,0 +1,54 @@
+name: Publicar homologação
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: buddyup-homolog
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Homologação
+    if: github.ref == 'refs/heads/main' && vars.BUDDYUP_HOMOLOG_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: homolog
+    steps:
+      - uses: actions/checkout@v7
+      - name: Preparar SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.HOMOLOG_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.HOMOLOG_SSH_KNOWN_HOSTS }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$RUNNER_TEMP/homolog-key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/homolog-known-hosts"
+          chmod 600 "$RUNNER_TEMP/homolog-key" "$RUNNER_TEMP/homolog-known-hosts"
+      - name: Enviar versão e publicar somente em homologação
+        env:
+          SSH_HOST: ${{ vars.HOMOLOG_SSH_HOST }}
+          SSH_USER: ${{ vars.HOMOLOG_SSH_USER }}
+          HOMOLOG_DOMAIN: ${{ vars.HOMOLOG_DOMAIN }}
+        run: |
+          test -n "$SSH_HOST"
+          test -n "$SSH_USER"
+          test -n "$HOMOLOG_DOMAIN"
+          ssh_options="-i $RUNNER_TEMP/homolog-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/homolog-known-hosts"
+          rsync -az \
+            --exclude '.git/' \
+            --exclude '.env.homolog' \
+            --exclude '**/node_modules/' \
+            --exclude '**/target/' \
+            --exclude 'web/dist/' \
+            -e "ssh $ssh_options" \
+            ./ "$SSH_USER@$SSH_HOST:/srv/buddyup-homolog/"
+          ssh $ssh_options "$SSH_USER@$SSH_HOST" \
+            'cd /srv/buddyup-homolog && docker compose --env-file .env.homolog -f compose.homolog.yaml up -d --build --wait'
+          curl --retry 12 --retry-delay 5 --retry-connrefused --fail --silent --show-error \
+            "https://$HOMOLOG_DOMAIN/healthz"

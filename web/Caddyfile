@@ -1,0 +1,18 @@
+{$BUDDYUP_STAGING_HOST} {
+    encode zstd gzip
+
+    handle /v1/* {
+        reverse_proxy backend:8080
+    }
+
+    handle /healthz {
+        rewrite * /actuator/health
+        reverse_proxy backend:8080
+    }
+
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}
