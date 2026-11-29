@@ -2,7 +2,6 @@ package com.buddyup.api.accounts.internal;
 
 import java.time.Duration;
 
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -22,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.buddyup.api.accounts.internal.AccountSessions.Channel;
-import com.buddyup.api.accounts.internal.AccountSessions.Credential;
 import com.buddyup.api.accounts.internal.AccountSessions.SessionContext;
 import com.buddyup.api.accounts.internal.RegistrationController.EmailChallengeResponse;
 import com.buddyup.api.accounts.internal.RegistrationController.EmailConfirmation;
@@ -31,18 +29,19 @@ import com.buddyup.api.accounts.internal.RegistrationController.EmailRequest;
 @RestController
 class AccountAccessController {
 	private static final String SESSION_COOKIE = "__Host-buddyup_session";
-	private static final String CSRF_HEADER = "X-CSRF-Token";
 	private static final Duration WEB_COOKIE_LIFETIME = Duration.ofDays(30);
 
 	private final AccountSessions sessions;
+	private final AccountCredentials credentials;
 	private final AccountRecovery recovery;
 	private final AccountAttemptLimits limits;
 	private final AccountMail mail;
 	private final AccountSettings settings;
 
-	AccountAccessController(AccountSessions sessions, AccountRecovery recovery, AccountAttemptLimits limits,
+	AccountAccessController(AccountSessions sessions, AccountCredentials credentials, AccountRecovery recovery, AccountAttemptLimits limits,
 			AccountMail mail, AccountSettings settings) {
 		this.sessions = sessions;
+		this.credentials = credentials;
 		this.recovery = recovery;
 		this.limits = limits;
 		this.mail = mail;
@@ -69,7 +68,7 @@ class AccountAccessController {
 
 	@GetMapping("/v1/auth/session")
 	ResponseEntity<SessionContext> getCurrentSession(HttpServletRequest request) {
-		var credential = credential(request, false);
+		var credential = credentials.credential(request, false);
 		var session = sessions.current(credential);
 		var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
 		if (credential.channel() == Channel.WEB && session.rememberMe()) {
@@ -80,7 +79,7 @@ class AccountAccessController {
 
 	@DeleteMapping("/v1/auth/session")
 	ResponseEntity<Void> logout(HttpServletRequest request) {
-		var credential = credential(request, true);
+		var credential = credentials.credential(request, true);
 		sessions.logout(credential);
 		var response = ResponseEntity.noContent().cacheControl(CacheControl.noStore());
 		if (credential.channel() == Channel.WEB) {
@@ -92,7 +91,7 @@ class AccountAccessController {
 	@PostMapping("/v1/auth/reauthentications")
 	ResponseEntity<ReauthenticationResponse> createReauthentication(
 			@Valid @RequestBody ReauthenticationRequest body, HttpServletRequest request) {
-		var credential = credential(request, true);
+		var credential = credentials.credential(request, true);
 		if (!"CHANGE_EMAIL".equals(body.purpose()) || body.password() == null || body.password().isBlank()
 				|| body.providerProof() != null) {
 			throw RegistrationFailure.reauthenticationRequired();
@@ -121,7 +120,7 @@ class AccountAccessController {
 	ResponseEntity<EmailChallengeResponse> requestEmailChange(@Valid @RequestBody EmailRequest body,
 			@RequestHeader(name = "X-Reauthentication-Token", required = false) String reauthentication,
 			HttpServletRequest request) {
-		var credential = credential(request, true);
+		var credential = credentials.credential(request, true);
 		String email = AccountSessions.normalizeEmail(body.email());
 		limits.check("email-change", request.getRemoteAddr(), email, 60, 10);
 		var delivery = recovery.requestEmailChange(credential, reauthentication, email);
@@ -137,39 +136,10 @@ class AccountAccessController {
 
 	@PostMapping("/v1/accounts/me/email-change-confirmations")
 	ResponseEntity<Void> confirmEmailChange(@Valid @RequestBody EmailConfirmation body, HttpServletRequest request) {
-		if (!recovery.confirmEmailChange(credential(request, true), body.challengeId(), body.code())) {
+		if (!recovery.confirmEmailChange(credentials.credential(request, true), body.challengeId(), body.code())) {
 			throw RegistrationFailure.invalidProof();
 		}
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
-	}
-
-	private Credential credential(HttpServletRequest request, boolean command) {
-		String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-		String origin = request.getHeader(HttpHeaders.ORIGIN);
-		if (authorization != null) {
-			if (origin != null) {
-				throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
-			}
-			if (!authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
-				throw RegistrationFailure.sessionRequired();
-			}
-			return new Credential(authorization.substring(7), Channel.MOBILE);
-		}
-		Cookie[] cookies = request.getCookies();
-		if (cookies != null) {
-			for (Cookie cookie : cookies) {
-				if (SESSION_COOKIE.equals(cookie.getName())) {
-					if (command && !settings.trusts(origin)) {
-						throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
-					}
-					if (command && !sessions.matchesCsrf(cookie.getValue(), request.getHeader(CSRF_HEADER))) {
-						throw RegistrationFailure.forbidden("CSRF_INVALID");
-					}
-					return new Credential(cookie.getValue(), Channel.WEB);
-				}
-			}
-		}
-		throw RegistrationFailure.sessionRequired();
 	}
 
 	private String cookie(String token, Duration maxAge) {

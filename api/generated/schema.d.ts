@@ -409,6 +409,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/profiles/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar o próprio perfil */
+        get: operations["getOwnPlayerProfile"];
+        /**
+         * Substituir os dados gerais do próprio perfil
+         * @description Nome, nickname, região e idiomas são obrigatórios. A URL do avatar aceita apenas HTTPS. O nickname é único sem distinguir maiúsculas.
+         */
+        put: operations["updateOwnPlayerProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/profiles/{playerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar perfil visível de outro jogador
+         * @description Requer sessão ativa. IDs, ranks e métricas de jogo são autodeclarados.
+         */
+        get: operations["getPlayerProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/profiles/me/games/{gameId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: string;
+            };
+            cookie?: never;
+        };
+        /** Consultar dados próprios de um jogo */
+        get: operations["getOwnGameProfile"];
+        /**
+         * Criar ou substituir plataformas, funções e métricas de um jogo
+         * @description Mantém um perfil por jogo e uma entrada por plataforma, cada uma com ID próprio. Exige uma plataforma principal; ranks são específicos de cada modo e autodeclarados. A troca é atômica. Referências inativas ou de outro jogo são rejeitadas.
+         */
+        put: operations["saveOwnGameProfile"];
+        post?: never;
+        /**
+         * Remover dados próprios de um jogo
+         * @description Remove plataformas, funções e métricas do jogo. O encerramento das interações afetadas será integrado pela issue ESP-08.
+         */
+        delete: operations["removeOwnGameProfile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/publications": {
         parameters: {
             query?: never;
@@ -1002,6 +1072,95 @@ export interface components {
             canProceed: boolean;
             reasons: string[];
         };
+        PlayerProfileUpdate: {
+            name: string;
+            nickname: string;
+            region: string;
+            languages: string[];
+            bio?: string | null;
+            /**
+             * Format: uri
+             * @description URL HTTPS da foto; nulo remove o avatar.
+             */
+            avatarUrl?: string | null;
+        };
+        PlayerProfile: {
+            /** Format: uuid */
+            playerId: string;
+            name: string;
+            nickname: string;
+            region: string;
+            languages: string[];
+            bio: string | null;
+            /** Format: uri */
+            avatarUrl: string | null;
+            games: components["schemas"]["PlayerGameProfile"][];
+        };
+        PlayerGameProfileUpdate: {
+            /** @description IDs de jogo independentes por plataforma; exatamente uma principal. */
+            platforms: components["schemas"]["PlayerPlatformInput"][];
+            roleIds: string[];
+            metrics: components["schemas"]["PlayerModeMetricInput"][];
+        };
+        PlayerPlatformInput: {
+            /** Format: uuid */
+            platformId: string;
+            gameIdentifier: string;
+            /**
+             * Format: uri
+             * @description URL HTTPS opcional das estatísticas nesta plataforma.
+             */
+            statsUrl?: string | null;
+            primary: boolean;
+        };
+        PlayerPlatform: {
+            /** Format: uuid */
+            platformId: string;
+            gameIdentifier: string;
+            /** Format: uri */
+            statsUrl: string | null;
+            primary: boolean;
+        };
+        /** @description Rank e valor numérico são autodeclarados; informe pelo menos um dos dois. */
+        PlayerModeMetricInput: {
+            /** Format: uuid */
+            modeId: string;
+            /** Format: uuid */
+            platformId: string;
+            contextCode: string;
+            metricType: string;
+            /** Format: uuid */
+            rankId?: string | null;
+            numericValue?: number | null;
+            /** Format: uuid */
+            mapId?: string | null;
+        };
+        PlayerModeMetric: {
+            /** Format: uuid */
+            modeId: string;
+            /** Format: uuid */
+            platformId: string;
+            contextCode: string;
+            metricType: string;
+            /** Format: uuid */
+            rankId: string | null;
+            numericValue: number | null;
+            /** Format: uuid */
+            mapId: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PlayerGameProfile: {
+            /** Format: uuid */
+            gameId: string;
+            platforms: components["schemas"]["PlayerPlatform"][];
+            roleIds: string[];
+            metrics: components["schemas"]["PlayerModeMetric"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         /** @enum {string} */
         PublicationKind: "SPOT_GROUP" | "RECURRING_RECRUITMENT";
         /** @enum {string} */
@@ -1351,6 +1510,100 @@ export interface components {
                  *       "title": "Conflict",
                  *       "status": 409,
                  *       "code": "ACCOUNT_DATA_CONFLICT"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Campo obrigatório, URL inválida, duplicata ou referência incompatível com o jogo. */
+        ProfileValidationFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "VALIDATION_FAILED"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Conta com perfil inicial pendente ou comando web sem origem e CSRF válidos. */
+        ProfileForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Perfil inexistente ou indisponível. */
+        ProfileNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "PROFILE_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description A pessoa não tem perfil para este jogo. */
+        ProfileGameNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "GAME_PROFILE_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Jogo inexistente ou inativo no catálogo. */
+        ProfileCatalogGameNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "GAME_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Nickname indisponível, sem distinguir maiúsculas. */
+        ProfileNicknameConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Conflict",
+                 *       "status": 409,
+                 *       "code": "NICKNAME_UNAVAILABLE"
                  *     }
                  */
                 "application/problem+json": components["schemas"]["ApiProblem"];
@@ -2193,6 +2446,204 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ApiProblem"];
                 };
             };
+        };
+    };
+    getOwnPlayerProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Perfil da pessoa autenticada, sem dados de login. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerProfile"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+        };
+    };
+    updateOwnPlayerProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Player Test",
+                 *       "nickname": "PlayerOne",
+                 *       "region": "BR",
+                 *       "languages": [
+                 *         "pt-BR",
+                 *         "en-US"
+                 *       ],
+                 *       "bio": "Procuro pessoas para jogar.",
+                 *       "avatarUrl": "https://avatars.example.test/player.png"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PlayerProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Perfil atualizado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerProfile"];
+                };
+            };
+            400: components["responses"]["ProfileValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            409: components["responses"]["ProfileNicknameConflict"];
+        };
+    };
+    getPlayerProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Perfil visível, sem e-mail ou credenciais. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerProfile"];
+                };
+            };
+            400: components["responses"]["ProfileValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ProfileNotFound"];
+        };
+    };
+    getOwnGameProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Perfil único da pessoa neste jogo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerGameProfile"];
+                };
+            };
+            400: components["responses"]["ProfileValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ProfileGameNotFound"];
+        };
+    };
+    saveOwnGameProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "platforms": [
+                 *         {
+                 *           "platformId": "11111111-1111-4111-8111-111111111111",
+                 *           "gameIdentifier": "Player#PC",
+                 *           "statsUrl": "https://stats.example.test/player",
+                 *           "primary": true
+                 *         },
+                 *         {
+                 *           "platformId": "22222222-2222-4222-8222-222222222222",
+                 *           "gameIdentifier": "Player#Console",
+                 *           "primary": false
+                 *         }
+                 *       ],
+                 *       "roleIds": [
+                 *         "33333333-3333-4333-8333-333333333333"
+                 *       ],
+                 *       "metrics": [
+                 *         {
+                 *           "modeId": "44444444-4444-4444-8444-444444444444",
+                 *           "platformId": "11111111-1111-4111-8111-111111111111",
+                 *           "contextCode": "ranked",
+                 *           "metricType": "rank",
+                 *           "rankId": "55555555-5555-4555-8555-555555555555"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["PlayerGameProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Perfil de jogo criado ou substituído. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerGameProfile"];
+                };
+            };
+            400: components["responses"]["ProfileValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ProfileCatalogGameNotFound"];
+        };
+    };
+    removeOwnGameProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Perfil de jogo removido. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ProfileValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ProfileGameNotFound"];
         };
     };
     createPublication: {

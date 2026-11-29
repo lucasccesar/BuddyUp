@@ -11,10 +11,23 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import jakarta.servlet.http.HttpServletRequest;
 
-@RestControllerAdvice(assignableTypes = { RegistrationController.class, AccountAccessController.class })
+@RestControllerAdvice(assignableTypes = { RegistrationController.class, AccountAccessController.class,
+		PlayerProfileController.class })
 class RegistrationErrorHandler {
+	@ExceptionHandler(PlayerProfileFailure.class)
+	ResponseEntity<ProblemDetail> handleProfileFailure(PlayerProfileFailure failure) {
+		return ResponseEntity.status(failure.status).cacheControl(CacheControl.noStore())
+				.body(problem(failure.status, failure.code));
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	ResponseEntity<ProblemDetail> handlePathMismatch() {
+		return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+				.body(problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED"));
+	}
 
 	@ExceptionHandler(RegistrationFailure.class)
 	ResponseEntity<ProblemDetail> handleFailure(RegistrationFailure failure, HttpServletRequest request) {

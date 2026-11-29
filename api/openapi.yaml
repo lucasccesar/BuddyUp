@@ -12,6 +12,8 @@ tags:
     description: Publicações, candidaturas e convites.
   - name: Accounts
     description: Autenticação, sessões e métodos de acesso.
+  - name: Profiles
+    description: Perfil público e dados de jogo informados pelo jogador.
   - name: Administration
     description: Permissões da equipe interna.
 paths:
@@ -690,6 +692,162 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ApiProblem' }
+  /v1/profiles/me:
+    get:
+      tags: [Profiles]
+      operationId: getOwnPlayerProfile
+      summary: Consultar o próprio perfil
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Perfil da pessoa autenticada, sem dados de login.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlayerProfile' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+    put:
+      tags: [Profiles]
+      operationId: updateOwnPlayerProfile
+      summary: Substituir os dados gerais do próprio perfil
+      description: >-
+        Nome, nickname, região e idiomas são obrigatórios. A URL do avatar
+        aceita apenas HTTPS. O nickname é único sem distinguir maiúsculas.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlayerProfileUpdate' }
+            example:
+              name: Player Test
+              nickname: PlayerOne
+              region: BR
+              languages: [pt-BR, en-US]
+              bio: Procuro pessoas para jogar.
+              avatarUrl: https://avatars.example.test/player.png
+      responses:
+        '200':
+          description: Perfil atualizado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlayerProfile' }
+        '400': { $ref: '#/components/responses/ProfileValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '409': { $ref: '#/components/responses/ProfileNicknameConflict' }
+  /v1/profiles/{playerId}:
+    parameters:
+      - name: playerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Profiles]
+      operationId: getPlayerProfile
+      summary: Consultar perfil visível de outro jogador
+      description: Requer sessão ativa. IDs, ranks e métricas de jogo são autodeclarados.
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Perfil visível, sem e-mail ou credenciais.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlayerProfile' }
+        '400': { $ref: '#/components/responses/ProfileValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ProfileNotFound' }
+  /v1/profiles/me/games/{gameId}:
+    parameters:
+      - name: gameId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Profiles]
+      operationId: getOwnGameProfile
+      summary: Consultar dados próprios de um jogo
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Perfil único da pessoa neste jogo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlayerGameProfile' }
+        '400': { $ref: '#/components/responses/ProfileValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ProfileGameNotFound' }
+    put:
+      tags: [Profiles]
+      operationId: saveOwnGameProfile
+      summary: Criar ou substituir plataformas, funções e métricas de um jogo
+      description: >-
+        Mantém um perfil por jogo e uma entrada por plataforma, cada uma com ID próprio.
+        Exige uma plataforma principal; ranks são específicos de cada modo e autodeclarados.
+        A troca é atômica. Referências inativas ou de outro jogo são rejeitadas.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlayerGameProfileUpdate' }
+            example:
+              platforms:
+                - platformId: 11111111-1111-4111-8111-111111111111
+                  gameIdentifier: Player#PC
+                  statsUrl: https://stats.example.test/player
+                  primary: true
+                - platformId: 22222222-2222-4222-8222-222222222222
+                  gameIdentifier: Player#Console
+                  primary: false
+              roleIds: [33333333-3333-4333-8333-333333333333]
+              metrics:
+                - modeId: 44444444-4444-4444-8444-444444444444
+                  platformId: 11111111-1111-4111-8111-111111111111
+                  contextCode: ranked
+                  metricType: rank
+                  rankId: 55555555-5555-4555-8555-555555555555
+      responses:
+        '200':
+          description: Perfil de jogo criado ou substituído.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlayerGameProfile' }
+        '400': { $ref: '#/components/responses/ProfileValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ProfileCatalogGameNotFound' }
+    delete:
+      tags: [Profiles]
+      operationId: removeOwnGameProfile
+      summary: Remover dados próprios de um jogo
+      description: >-
+        Remove plataformas, funções e métricas do jogo. O encerramento das interações
+        afetadas será integrado pela issue ESP-08.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '204': { description: Perfil de jogo removido. }
+        '400': { $ref: '#/components/responses/ProfileValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ProfileGameNotFound' }
   /v1/publications:
     post:
       tags: [Matchmaking]
@@ -1678,6 +1836,48 @@ components:
           schema:
             $ref: '#/components/schemas/ApiProblem'
           example: { type: 'about:blank', title: Conflict, status: 409, code: ACCOUNT_DATA_CONFLICT }
+    ProfileValidationFailed:
+      description: Campo obrigatório, URL inválida, duplicata ou referência incompatível com o jogo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Bad Request, status: 400, code: VALIDATION_FAILED }
+    ProfileForbidden:
+      description: Conta com perfil inicial pendente ou comando web sem origem e CSRF válidos.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            PROFILE_REQUIRED:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: PROFILE_REQUIRED }
+            ORIGIN_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+            CSRF_INVALID:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
+    ProfileNotFound:
+      description: Perfil inexistente ou indisponível.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: PROFILE_NOT_FOUND }
+    ProfileGameNotFound:
+      description: A pessoa não tem perfil para este jogo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: GAME_PROFILE_NOT_FOUND }
+    ProfileCatalogGameNotFound:
+      description: Jogo inexistente ou inativo no catálogo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: GAME_NOT_FOUND }
+    ProfileNicknameConflict:
+      description: Nickname indisponível, sem distinguir maiúsculas.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Conflict, status: 409, code: NICKNAME_UNAVAILABLE }
     MatchmakingValidationFailed:
       description: Campos ausentes, referência inválida ou combinação de campos incompatível com o fluxo.
       content:
@@ -2118,6 +2318,119 @@ components:
         reasons:
           type: array
           items: { type: string }
+    PlayerProfileUpdate:
+      type: object
+      required: [name, nickname, region, languages]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        nickname: { type: string, minLength: 1, maxLength: 40 }
+        region: { type: string, minLength: 1, maxLength: 64 }
+        languages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 2, maxLength: 35 }
+        bio: { type: [string, 'null'], maxLength: 500 }
+        avatarUrl:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+          description: URL HTTPS da foto; nulo remove o avatar.
+    PlayerProfile:
+      type: object
+      required: [playerId, name, nickname, region, languages, bio, avatarUrl, games]
+      properties:
+        playerId: { type: string, format: uuid }
+        name: { type: string }
+        nickname: { type: string }
+        region: { type: string }
+        languages:
+          type: array
+          items: { type: string }
+        bio: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        games:
+          type: array
+          items: { $ref: '#/components/schemas/PlayerGameProfile' }
+    PlayerGameProfileUpdate:
+      type: object
+      required: [platforms, roleIds, metrics]
+      properties:
+        platforms:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: IDs de jogo independentes por plataforma; exatamente uma principal.
+          items: { $ref: '#/components/schemas/PlayerPlatformInput' }
+        roleIds:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        metrics:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/PlayerModeMetricInput' }
+    PlayerPlatformInput:
+      type: object
+      required: [platformId, gameIdentifier, primary]
+      properties:
+        platformId: { type: string, format: uuid }
+        gameIdentifier: { type: string, minLength: 1, maxLength: 100 }
+        statsUrl:
+          type: [string, 'null']
+          format: uri
+          maxLength: 2048
+          description: URL HTTPS opcional das estatísticas nesta plataforma.
+        primary: { type: boolean }
+    PlayerPlatform:
+      type: object
+      required: [platformId, gameIdentifier, statsUrl, primary]
+      properties:
+        platformId: { type: string, format: uuid }
+        gameIdentifier: { type: string }
+        statsUrl: { type: [string, 'null'], format: uri }
+        primary: { type: boolean }
+    PlayerModeMetricInput:
+      type: object
+      required: [modeId, platformId, contextCode, metricType]
+      description: Rank e valor numérico são autodeclarados; informe pelo menos um dos dois.
+      properties:
+        modeId: { type: string, format: uuid }
+        platformId: { type: string, format: uuid }
+        contextCode: { type: string, minLength: 1, maxLength: 40 }
+        metricType: { type: string, minLength: 1, maxLength: 40 }
+        rankId: { type: [string, 'null'], format: uuid }
+        numericValue: { type: [number, 'null'] }
+        mapId: { type: [string, 'null'], format: uuid }
+    PlayerModeMetric:
+      type: object
+      required: [modeId, platformId, contextCode, metricType, rankId, numericValue, mapId, updatedAt]
+      properties:
+        modeId: { type: string, format: uuid }
+        platformId: { type: string, format: uuid }
+        contextCode: { type: string }
+        metricType: { type: string }
+        rankId: { type: [string, 'null'], format: uuid }
+        numericValue: { type: [number, 'null'] }
+        mapId: { type: [string, 'null'], format: uuid }
+        updatedAt: { type: string, format: date-time }
+    PlayerGameProfile:
+      type: object
+      required: [gameId, platforms, roleIds, metrics, createdAt, updatedAt]
+      properties:
+        gameId: { type: string, format: uuid }
+        platforms:
+          type: array
+          items: { $ref: '#/components/schemas/PlayerPlatform' }
+        roleIds:
+          type: array
+          items: { type: string, format: uuid }
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/PlayerModeMetric' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     PublicationKind:
       type: string
       enum: [SPOT_GROUP, RECURRING_RECRUITMENT]

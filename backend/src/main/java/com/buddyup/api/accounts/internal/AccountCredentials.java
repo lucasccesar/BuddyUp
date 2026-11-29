@@ -1,0 +1,64 @@
+package com.buddyup.api.accounts.internal;
+
+import java.util.UUID;
+
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Component;
+
+import com.buddyup.api.accounts.internal.AccountSessions.Channel;
+import com.buddyup.api.accounts.internal.AccountSessions.Credential;
+
+@Component
+class AccountCredentials {
+	private static final String SESSION_COOKIE = "__Host-buddyup_session";
+	private static final String CSRF_HEADER = "X-CSRF-Token";
+	private final AccountSessions sessions;
+	private final AccountSettings settings;
+
+	AccountCredentials(AccountSessions sessions, AccountSettings settings) {
+		this.sessions = sessions;
+		this.settings = settings;
+	}
+
+	UUID activeAccount(HttpServletRequest request, boolean command) {
+		Credential credential = credential(request, command);
+		if (command) {
+			var session = sessions.lockActive(credential);
+			if (!"ACTIVE".equals(session.stage())) throw RegistrationFailure.forbidden("PROFILE_REQUIRED");
+			return session.accountId();
+		}
+		var current = sessions.current(credential);
+		if (!"ACTIVE".equals(current.accountStage())) throw RegistrationFailure.forbidden("PROFILE_REQUIRED");
+		return current.accountId();
+	}
+
+	Credential credential(HttpServletRequest request, boolean command) {
+		String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+		String origin = request.getHeader(HttpHeaders.ORIGIN);
+		if (authorization != null) {
+			if (origin != null) throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
+			if (!authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
+				throw RegistrationFailure.sessionRequired();
+			}
+			return new Credential(authorization.substring(7), Channel.MOBILE);
+		}
+		Cookie[] cookies = request.getCookies();
+		if (cookies != null) {
+			for (Cookie cookie : cookies) {
+				if (SESSION_COOKIE.equals(cookie.getName())) {
+					if (command && !settings.trusts(origin)) {
+						throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
+					}
+					if (command && !sessions.matchesCsrf(cookie.getValue(), request.getHeader(CSRF_HEADER))) {
+						throw RegistrationFailure.forbidden("CSRF_INVALID");
+					}
+					return new Credential(cookie.getValue(), Channel.WEB);
+				}
+			}
+		}
+		throw RegistrationFailure.sessionRequired();
+	}
+}
