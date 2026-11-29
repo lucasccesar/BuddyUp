@@ -355,6 +355,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/games/{gameId}/modes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar modos ativos de um jogo ativo */
+        get: operations["listGameModes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/modes/{modeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar configurações conhecidas de um modo ativo */
+        get: operations["getModeDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/modes/{modeId}/eligibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verificar compatibilidade com os dados fornecidos
+         * @description Incompatibilidade comprovada impede prosseguir. Dados ausentes ou regras de texto livre geram UNVERIFIED com canProceed true; não são convertidos em reprovação.
+         */
+        post: operations["checkModeEligibility"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/interactions/{interactionId}/accept": {
         parameters: {
             query?: never;
@@ -509,11 +563,107 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            slug: string;
+            coverUrl: string | null;
+            summary: string | null;
         };
         GamePage: {
             items: components["schemas"]["Game"][];
             /** @description Cursor da página seguinte ou nulo quando não houver mais resultados. */
             nextCursor: string | null;
+        };
+        GameMode: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            gameId: string;
+            name: string;
+            code: string;
+            teamSize: number | null;
+            teamCount: number | null;
+            usesRoles: boolean;
+            ranked: boolean;
+        };
+        GameModePage: {
+            items: components["schemas"]["GameMode"][];
+            nextCursor: string | null;
+        };
+        CatalogPlatform: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            abbreviation: string;
+            /** @enum {string} */
+            availability: "AVAILABLE" | "UNAVAILABLE" | "UNKNOWN";
+        };
+        CatalogRank: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            division: string | null;
+            sortOrder: number;
+            minNumericRating: number | null;
+        };
+        CatalogRole: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            description: string | null;
+            minSlotsPerTeam: number | null;
+            maxSlotsPerTeam: number | null;
+        };
+        CatalogServer: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            regionCode: string | null;
+            available: boolean;
+        };
+        CatalogCrossplay: {
+            /** Format: uuid */
+            platformAId: string;
+            /** Format: uuid */
+            platformBId: string;
+            compatible: boolean;
+        };
+        CatalogRule: {
+            code: string;
+            value: string;
+            validationInput: string | null;
+        };
+        GameModeDetails: {
+            mode: components["schemas"]["GameMode"];
+            platforms: components["schemas"]["CatalogPlatform"][];
+            ranks: components["schemas"]["CatalogRank"][];
+            roles: components["schemas"]["CatalogRole"][];
+            servers: components["schemas"]["CatalogServer"][];
+            crossplay: components["schemas"]["CatalogCrossplay"][];
+            rules: components["schemas"]["CatalogRule"][];
+            partySizes: number[];
+        };
+        /** @description Campos omitidos são tratados como informação não verificada. */
+        EligibilityRequest: {
+            /** Format: uuid */
+            platformId?: string;
+            /** Format: uuid */
+            peerPlatformId?: string;
+            /** Format: uuid */
+            rankId?: string;
+            /** Format: uuid */
+            roleId?: string;
+            /** Format: uuid */
+            serverId?: string;
+            partySize?: number;
+        };
+        EligibilityResult: {
+            /** @enum {string} */
+            status: "ELIGIBLE" | "INCOMPATIBLE" | "UNVERIFIED";
+            canProceed: boolean;
+            reasons: string[];
         };
         AcceptedInteraction: {
             /** Format: uuid */
@@ -712,6 +862,7 @@ export interface components {
         /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
         Cursor: string;
         Limit: number;
+        ModeId: string;
     };
     requestBodies: never;
     headers: {
@@ -1320,7 +1471,10 @@ export interface operations {
                      *       "items": [
                      *         {
                      *           "id": "31d02091-dfdb-4e59-bfcf-552dbd93bcbe",
-                     *           "name": "VALORANT"
+                     *           "name": "VALORANT",
+                     *           "slug": "valorant",
+                     *           "coverUrl": null,
+                     *           "summary": null
                      *         }
                      *       ],
                      *       "nextCursor": null
@@ -1343,6 +1497,134 @@ export interface operations {
                      *       "code": "INVALID_PAGINATION"
                      *     }
                      */
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+        };
+    };
+    listGameModes: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                gameId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de modos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameModePage"];
+                };
+            };
+            /** @description Paginação ou identificador inválido */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            /** @description Jogo inexistente ou inativo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+        };
+    };
+    getModeDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modeId: components["parameters"]["ModeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configurações públicas e regras vigentes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameModeDetails"];
+                };
+            };
+            /** @description Identificador inválido */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            /** @description Modo inexistente ou inativo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+        };
+    };
+    checkModeEligibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modeId: components["parameters"]["ModeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EligibilityRequest"];
+            };
+        };
+        responses: {
+            /** @description Resultado da verificação */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EligibilityResult"];
+                };
+            };
+            /** @description Entrada inválida */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            /** @description Modo inexistente ou inativo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/problem+json": components["schemas"]["ApiProblem"];
                 };
             };

@@ -1,6 +1,6 @@
 # Contrato da API
 
-O [OpenAPI versionado](../api/openapi.yaml) é a referência para o backend, o site e o app. As operações iniciais de catálogo e aceite estão marcadas como planejadas e podem ser chamadas no mock. Atualize o contrato e os tipos TypeScript no mesmo PR quando alterar rotas, dados, erros ou requisitos de autenticação.
+O [OpenAPI versionado](../api/openapi.yaml) é a referência para o backend, o site e o app. A leitura e a verificação de elegibilidade do catálogo estão implementadas; o aceite continua marcado como planejado e pode ser chamado no mock. Veja as [regras do catálogo](catalogo-elegibilidade.md). Atualize o contrato e os tipos TypeScript no mesmo PR quando alterar rotas, dados, erros ou requisitos de autenticação.
 
 ## Convenções
 

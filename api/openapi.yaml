@@ -575,7 +575,6 @@ paths:
       tags: [Catalog]
       operationId: listGames
       summary: Listar jogos do catálogo
-      x-buddyup-implementation: planned
       security: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -591,6 +590,9 @@ paths:
                 items:
                   - id: 31d02091-dfdb-4e59-bfcf-552dbd93bcbe
                     name: VALORANT
+                    slug: valorant
+                    coverUrl: null
+                    summary: null
                 nextCursor: null
         '400':
           description: Parâmetros de paginação inválidos
@@ -603,6 +605,91 @@ paths:
                 title: Bad Request
                 status: 400
                 code: INVALID_PAGINATION
+  /v1/games/{gameId}/modes:
+    get:
+      tags: [Catalog]
+      operationId: listGameModes
+      summary: Listar modos ativos de um jogo ativo
+      security: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Página de modos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GameModePage' }
+        '400':
+          description: Paginação ou identificador inválido
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '404':
+          description: Jogo inexistente ou inativo
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+  /v1/modes/{modeId}:
+    get:
+      tags: [Catalog]
+      operationId: getModeDetails
+      summary: Consultar configurações conhecidas de um modo ativo
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ModeId'
+      responses:
+        '200':
+          description: Configurações públicas e regras vigentes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GameModeDetails' }
+        '400':
+          description: Identificador inválido
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '404':
+          description: Modo inexistente ou inativo
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+  /v1/modes/{modeId}/eligibility:
+    post:
+      tags: [Catalog]
+      operationId: checkModeEligibility
+      summary: Verificar compatibilidade com os dados fornecidos
+      description: >-
+        Incompatibilidade comprovada impede prosseguir. Dados ausentes ou regras de texto livre
+        geram UNVERIFIED com canProceed true; não são convertidos em reprovação.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ModeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EligibilityRequest' }
+      responses:
+        '200':
+          description: Resultado da verificação
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EligibilityResult' }
+        '400':
+          description: Entrada inválida
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '404':
+          description: Modo inexistente ou inativo
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
   /v1/interactions/{interactionId}/accept:
     post:
       tags: [Matchmaking]
@@ -863,6 +950,11 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    ModeId:
+      name: modeId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   schemas:
     LoginIntent:
       type: object
@@ -1061,13 +1153,16 @@ components:
         password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
     Game:
       type: object
-      required: [id, name]
+      required: [id, name, slug, coverUrl, summary]
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        slug: { type: string }
+        coverUrl: { type: [string, 'null'] }
+        summary: { type: [string, 'null'] }
     GamePage:
       type: object
       required: [items, nextCursor]
@@ -1079,6 +1174,127 @@ components:
         nextCursor:
           type: [string, 'null']
           description: Cursor da página seguinte ou nulo quando não houver mais resultados.
+    GameMode:
+      type: object
+      required: [id, gameId, name, code, teamSize, teamCount, usesRoles, ranked]
+      properties:
+        id: { type: string, format: uuid }
+        gameId: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+        teamSize: { type: [integer, 'null'] }
+        teamCount: { type: [integer, 'null'] }
+        usesRoles: { type: boolean }
+        ranked: { type: boolean }
+    GameModePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/GameMode' }
+        nextCursor: { type: [string, 'null'] }
+    CatalogPlatform:
+      type: object
+      required: [id, name, slug, abbreviation, availability]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        abbreviation: { type: string }
+        availability:
+          type: string
+          enum: [AVAILABLE, UNAVAILABLE, UNKNOWN]
+    CatalogRank:
+      type: object
+      required: [id, code, name, division, sortOrder, minNumericRating]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        division: { type: [string, 'null'] }
+        sortOrder: { type: integer }
+        minNumericRating: { type: [number, 'null'] }
+    CatalogRole:
+      type: object
+      required: [id, code, name, description, minSlotsPerTeam, maxSlotsPerTeam]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        minSlotsPerTeam: { type: [integer, 'null'] }
+        maxSlotsPerTeam: { type: [integer, 'null'] }
+    CatalogServer:
+      type: object
+      required: [id, code, name, regionCode, available]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        regionCode: { type: [string, 'null'] }
+        available: { type: boolean }
+    CatalogCrossplay:
+      type: object
+      required: [platformAId, platformBId, compatible]
+      properties:
+        platformAId: { type: string, format: uuid }
+        platformBId: { type: string, format: uuid }
+        compatible: { type: boolean }
+    CatalogRule:
+      type: object
+      required: [code, value, validationInput]
+      properties:
+        code: { type: string }
+        value: { type: string }
+        validationInput: { type: [string, 'null'] }
+    GameModeDetails:
+      type: object
+      required: [mode, platforms, ranks, roles, servers, crossplay, rules, partySizes]
+      properties:
+        mode: { $ref: '#/components/schemas/GameMode' }
+        platforms:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogPlatform' }
+        ranks:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogRank' }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogRole' }
+        servers:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogServer' }
+        crossplay:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogCrossplay' }
+        rules:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogRule' }
+        partySizes:
+          type: array
+          items: { type: integer }
+    EligibilityRequest:
+      type: object
+      description: Campos omitidos são tratados como informação não verificada.
+      properties:
+        platformId: { type: string, format: uuid }
+        peerPlatformId: { type: string, format: uuid }
+        rankId: { type: string, format: uuid }
+        roleId: { type: string, format: uuid }
+        serverId: { type: string, format: uuid }
+        partySize: { type: integer, minimum: 1 }
+    EligibilityResult:
+      type: object
+      required: [status, canProceed, reasons]
+      properties:
+        status:
+          type: string
+          enum: [ELIGIBLE, INCOMPATIBLE, UNVERIFIED]
+        canProceed: { type: boolean }
+        reasons:
+          type: array
+          items: { type: string }
     AcceptedInteraction:
       type: object
       required: [id, status]
