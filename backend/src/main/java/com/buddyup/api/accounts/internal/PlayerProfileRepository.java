@@ -2,12 +2,18 @@ package com.buddyup.api.accounts.internal;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
+import com.buddyup.api.accounts.MatchmakingProfiles.PlatformRank;
 import com.buddyup.api.catalog.CatalogProfileReferences.Game;
 
 @Repository
@@ -58,6 +64,46 @@ class PlayerProfileRepository {
 				row.getObject("game_id", UUID.class), row.getObject("created_at", OffsetDateTime.class),
 				row.getObject("updated_at", OffsetDateTime.class)), playerId, publicGameId);
 		return profiles.isEmpty() ? null : game(profiles.getFirst());
+	}
+
+	Map<UUID, GamePreferences> gamePreferences(Set<UUID> playerIds, UUID gameId, UUID modeId) {
+		if (playerIds.isEmpty()) return Map.of();
+		return jdbc.query("""
+				select profile.account_id, ranks.platform_id, ranks.rank_id,
+				    array(select md5(jsonb_build_array('platforms', p.source_catalog, p.platform_id)::text)::uuid
+				          from buddyup.player_game_platform p where p.profile_id = profile.id) as platforms,
+				    array(select md5(jsonb_build_array('game_roles', r.source_catalog, r.role_id)::text)::uuid
+				          from buddyup.player_game_role r where r.profile_id = profile.id) as roles
+				from buddyup.player_game_profile profile
+				left join lateral (
+				    select distinct md5(jsonb_build_array('platforms', m.source_catalog, m.platform_id)::text)::uuid as platform_id,
+				           md5(jsonb_build_array('ranks', m.source_catalog, m.rank_id)::text)::uuid as rank_id
+				    from buddyup.player_mode_metric m where m.profile_id = profile.id and m.rank_id is not null
+				      and md5(jsonb_build_array('game_modes', m.source_catalog, m.mode_id)::text)::uuid = ?
+				) ranks on true
+				where profile.account_id = any(?)
+				  and md5(jsonb_build_array('games', profile.source_catalog, profile.game_id)::text)::uuid = ?
+				""", statement -> {
+			statement.setObject(1, modeId);
+			statement.setArray(2, statement.getConnection().createArrayOf("uuid", playerIds.toArray()));
+			statement.setObject(3, gameId);
+		}, rows -> {
+			var result = new HashMap<UUID, GamePreferences>();
+			while (rows.next()) {
+				UUID player = rows.getObject("account_id", UUID.class);
+				var preferences = result.get(player);
+				if (preferences == null) {
+					preferences = new GamePreferences(Set.of((UUID[]) rows.getArray("platforms").getArray()),
+							Set.of((UUID[]) rows.getArray("roles").getArray()), new ArrayList<>());
+					result.put(player, preferences);
+				}
+				UUID rank = rows.getObject("rank_id", UUID.class);
+				if (rank != null) preferences.ranks().add(new PlatformRank(rows.getObject("platform_id", UUID.class), rank));
+			}
+			result.replaceAll((player, preferences) ->
+					new GamePreferences(preferences.platformIds(), preferences.roleIds(), List.copyOf(preferences.ranks())));
+			return result;
+		});
 	}
 
 	private PlayerGameProfileView game(GameRow profile) {

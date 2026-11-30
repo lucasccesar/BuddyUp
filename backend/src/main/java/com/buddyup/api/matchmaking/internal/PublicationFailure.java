@@ -1,10 +1,11 @@
 package com.buddyup.api.matchmaking.internal;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 
-final class PublicationFailure extends RuntimeException {
+class PublicationFailure extends RuntimeException {
 	final HttpStatus status;
 	final String code;
 	final Map<String, Object> current;
@@ -31,5 +32,12 @@ final class PublicationFailure extends RuntimeException {
 	static PublicationFailure conflict(PublicationRow publication) {
 		return new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT", Map.of(
 				"publicationId", publication.id(), "status", publication.status(), "revision", publication.revision()));
+	}
+
+	static PublicationFailure slotUnavailable(PublicationRow publication, List<PublicationPositionRow> positions) {
+		long open = publication.status() == PublicationStatus.OPEN
+				? positions.stream().mapToLong(PublicationPositionRow::open).sum() : 0;
+		return new PublicationFailure(HttpStatus.CONFLICT, "SLOT_UNAVAILABLE", Map.of("publicationId", publication.id(),
+				"status", publication.status(), "revision", publication.revision(), "openSlots", open));
 	}
 }

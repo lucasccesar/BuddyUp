@@ -37,12 +37,12 @@ class SpotInvitationRepository {
 				invite.positionId(), invite.createdAt(), invite.expiresAt());
 	}
 
-	void transition(UUID id, InvitationStatus status, String reason, OffsetDateTime now) {
+	void transition(UUID id, InteractionStatus status, String reason, OffsetDateTime now) {
 		jdbc.update("""
 				update buddyup.spot_invitation set status = ?, close_reason = ?, accepted_at = ?, closed_at = ?
 				where id = ? and status = 'PENDING'
-				""", status.name(), reason, status == InvitationStatus.ACCEPTED ? now : null,
-				status == InvitationStatus.CLOSED ? now : null, id);
+				""", status.name(), reason, status == InteractionStatus.ACCEPTED ? now : null,
+				status == InteractionStatus.CLOSED ? now : null, id);
 	}
 
 	void closeForCancellation(UUID availabilityId, OffsetDateTime now) {
@@ -70,7 +70,7 @@ class SpotInvitationRepository {
 		return new SpotInvitation(row.getObject("id", UUID.class), row.getObject("availability_id", UUID.class),
 				row.getObject("game_id", UUID.class), row.getObject("inviter_id", UUID.class),
 				row.getObject("recipient_id", UUID.class), row.getObject("publication_id", UUID.class),
-				row.getObject("position_id", UUID.class), InvitationStatus.valueOf(row.getString("status")),
+				row.getObject("position_id", UUID.class), InteractionStatus.valueOf(row.getString("status")),
 				row.getString("close_reason"), row.getObject("created_at", OffsetDateTime.class),
 				row.getObject("expires_at", OffsetDateTime.class), row.getObject("accepted_at", OffsetDateTime.class),
 				row.getObject("closed_at", OffsetDateTime.class));

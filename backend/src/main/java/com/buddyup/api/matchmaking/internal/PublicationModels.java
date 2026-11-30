@@ -37,11 +37,11 @@ record PositionRequirements(List<@NotNull UUID> platformIds, List<@NotNull UUID>
 	}
 }
 
-record PublicationRow(UUID id, UUID ownerId, UUID gameId, UUID modeId, PublicationStatus status, String closeReason,
+record PublicationRow(UUID id, PublicationKind kind, UUID ownerId, UUID gameId, UUID modeId, PublicationStatus status, String closeReason,
 		long revision, OffsetDateTime createdAt, OffsetDateTime expiresAt) {
 	PublicationRow effectiveAt(OffsetDateTime now) {
 		if (status == PublicationStatus.OPEN && !now.isBefore(expiresAt)) {
-			return new PublicationRow(id, ownerId, gameId, modeId, PublicationStatus.EXPIRED, null,
+			return new PublicationRow(id, kind, ownerId, gameId, modeId, PublicationStatus.EXPIRED, null,
 					revision + 1, createdAt, expiresAt);
 		}
 		return this;
@@ -61,7 +61,7 @@ record PublicationView(UUID id, PublicationKind kind, UUID ownerId, UUID gameId,
 		OffsetDateTime expiresAt) {
 	static PublicationView from(PublicationRow publication, List<PublicationPositionRow> positions) {
 		boolean open = publication.status() == PublicationStatus.OPEN;
-		return new PublicationView(publication.id(), PublicationKind.SPOT_GROUP, publication.ownerId(),
+		return new PublicationView(publication.id(), publication.kind(), publication.ownerId(),
 				publication.gameId(), publication.modeId(), publication.status(), publication.closeReason(),
 				positions.stream().map(position -> new PublicationPositionView(position.id(), position.roleId(),
 						position.quantity(), open ? position.open() : 0, position.requirements())).toList(),

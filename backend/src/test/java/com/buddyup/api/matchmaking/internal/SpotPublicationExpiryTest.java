@@ -18,7 +18,8 @@ class SpotPublicationExpiryTest {
 		var clock = new TestClock(Instant.parse("2026-11-30T15:00:00Z"));
 		var createdAt = OffsetDateTime.now(clock);
 		var deadline = createdAt.plusMinutes(20);
-		var publication = new PublicationRow(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+		var publication = new PublicationRow(UUID.randomUUID(), PublicationKind.SPOT_GROUP,
+				UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
 				PublicationStatus.OPEN, null, 4, createdAt, deadline);
 
 		clock.setInstant(deadline.toInstant().minusNanos(1));
