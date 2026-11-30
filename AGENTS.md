@@ -38,6 +38,10 @@ O BuddyUp usa Spring Boot e PostgreSQL em `backend/`, React em `web/` e React Na
 - **React e Expo:** organize telas e componentes por funcionalidade. Use `PascalCase` em componentes e prefixo `use` em hooks. Mantenha acesso à API no cliente compartilhado pela respectiva aplicação. Tipos de request e response devem seguir o OpenAPI. Centralize chaves de tradução e preserve as diferenças de plataforma perto do código que as usa.
 - **Nomes de testes:** em Java, use `should<ExpectedBehavior>When<Condition>` em `camelCase`, como `shouldRejectInviteWhenExpired`. Em cada `@Test` do JUnit, use `@DisplayName` em inglês no formato `[methodUnderTest] Should <Expected Behavior> - When <Condition>`. Escreva entre colchetes o nome exato do método testado e preserve a grafia dos tipos citados. Exemplo: `@DisplayName("[acceptInvite] Should Reject Invite - When Invite Has Expired")`. Em web e mobile, descreva em inglês a condição e o resultado observável, como `shows an error when the invite expires`.
 
+## Otimização
+
+- Prefira algoritmos e estruturas de dados eficientes e reduza cópias e alocações em caminhos críticos. No PostgreSQL, revise planos de execução, use índices adequados e evite consultas N+1. Agrupe operações, reduza os dados transferidos pela API e virtualize listas longas em React e Expo. Aplique memoização, cache com invalidação definida e paralelismo limitado conforme o gargalo. Ao escolher bibliotecas e ferramentas, considere desempenho e custo de manutenção. Compare latência, uso de memória ou tempo de renderização antes e depois em cenários representativos.
+
 ## Comandos e configuração local
 
 - No backend, use o wrapper de build versionado. Se for Maven, rode `mvnw.cmd test` no Windows ou `./mvnw test` nos demais ambientes. Passe `"-Dtest=InviteServiceTest"` para executar uma classe ou `"-Dtest=InviteServiceTest#shouldRejectInviteWhenExpired"` para executar um método. Consulte o README para os comandos de inicialização e os pré-requisitos do PostgreSQL de testes.
