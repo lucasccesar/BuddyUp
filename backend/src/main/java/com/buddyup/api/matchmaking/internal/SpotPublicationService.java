@@ -22,14 +22,16 @@ import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 class SpotPublicationService {
 	private static final int LIFETIME_MINUTES = 20;
 	private final SpotPublicationRepository repository;
+	private final SpotInvitationRepository invitations;
 	private final SpotPublicationRules rules;
 	private final MatchmakingCatalog catalog;
 	private final MatchmakingProfiles profiles;
 	private final Clock clock;
 
-	SpotPublicationService(SpotPublicationRepository repository, SpotPublicationRules rules, MatchmakingCatalog catalog,
-			MatchmakingProfiles profiles, Clock clock) {
+	SpotPublicationService(SpotPublicationRepository repository, SpotInvitationRepository invitations,
+			SpotPublicationRules rules, MatchmakingCatalog catalog, MatchmakingProfiles profiles, Clock clock) {
 		this.repository = repository;
+		this.invitations = invitations;
 		this.rules = rules;
 		this.catalog = catalog;
 		this.profiles = profiles;
@@ -86,6 +88,7 @@ class SpotPublicationService {
 		if (publication.status() == PublicationStatus.OPEN || publication.status() == PublicationStatus.FULL) {
 			repository.close(id);
 			repository.closePendingApplications(id, now);
+			invitations.closeForPublication(id, now);
 			publication = repository.find(id, false);
 		} else if (!"AUTHOR_CLOSED".equals(publication.closeReason())) {
 			throw PublicationFailure.conflict(publication);

@@ -1147,7 +1147,8 @@ paths:
       tags: [Matchmaking]
       operationId: listOwnAvailabilities
       summary: Consultar disponibilidades próprias por jogo
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: No backend atual retorna itens SPOT_PLAYER da sessão e estados finais dos últimos 7 dias.
       security:
         - webSession: []
         - nativeSession: []
@@ -1157,6 +1158,8 @@ paths:
           required: false
           schema: { $ref: '#/components/schemas/AvailabilityKind' }
       responses:
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Itens da pessoa autenticada, inclusive estados finais recentes.
           content:
@@ -1168,10 +1171,11 @@ paths:
       tags: [Matchmaking]
       operationId: createAvailabilities
       summary: Ativar disponibilidade pontual ou recorrente por jogo
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
         Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias.
         Um convite enviado enquanto o item está ativo tem prazo próprio.
+        A implementação atual aceita apenas o fluxo SPOT_PLAYER.
       security:
         - webSession: []
           csrfToken: []
@@ -1191,6 +1195,7 @@ paths:
                   kind: RECURRING_PLAYER
                   gameIds: [11111111-1111-4111-8111-111111111111]
       responses:
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '201':
           description: Itens de disponibilidade criados.
           content:
@@ -1232,11 +1237,15 @@ paths:
       tags: [Matchmaking]
       operationId: getAvailability
       summary: Consultar disponibilidade por jogo
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: No backend atual consulta o item SPOT_PLAYER por ID com sessão autenticada.
       security:
         - webSession: []
         - nativeSession: []
       responses:
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Item visível para a pessoa autenticada.
           content:
@@ -1271,16 +1280,19 @@ paths:
       tags: [Matchmaking]
       operationId: cancelAvailability
       summary: Encerrar disponibilidade própria por jogo
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
         O cancelamento manual encerra os convites pendentes vinculados ao item
         com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item
         preserva os convites já enviados até o prazo próprio de cada convite.
+        A implementação atual cobre somente itens SPOT_PLAYER.
       security:
         - webSession: []
           csrfToken: []
         - nativeSession: []
       responses:
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Item encerrado com motivo PLAYER_CANCELLED.
           content:
@@ -1330,12 +1342,13 @@ paths:
       tags: [Matchmaking]
       operationId: createInvitation
       summary: Enviar convite para pessoa disponível
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
         Convite pontual pode ser direto, sem publicação. Convite recorrente exige
         publicação e posição livre. Nenhum convite pendente reserva posição.
         O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente;
         o vencimento da disponibilidade não encerra o convite já enviado.
+        A implementação atual cobre convites SPOT, com uma posição vinculada ou direto por jogo.
       security:
         - webSession: []
           csrfToken: []
@@ -1359,6 +1372,7 @@ paths:
                   publicationId: 44444444-4444-4444-8444-444444444445
                   positionId: 55555555-5555-4555-8555-555555555555
       responses:
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '201':
           description: Convite pendente criado.
           headers:
@@ -1411,11 +1425,15 @@ paths:
       tags: [Matchmaking]
       operationId: getInteraction
       summary: Consultar estado e prazo de candidatura ou convite
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: No backend atual apenas os participantes de convites SPOT_INVITATION podem consultar esta operação.
       security:
         - webSession: []
         - nativeSession: []
       responses:
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Interação visível aos participantes autorizados.
           content:
@@ -1474,12 +1492,13 @@ paths:
       tags: [Matchmaking]
       operationId: acceptInteraction
       summary: Aceitar uma candidatura ou um convite
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
         Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na
         transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra
         a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422.
         Informação não verificável permite continuar com aviso.
+        O backend atual aceita convites SPOT_INVITATION. Ao aceitar, encerra a disponibilidade pontual e os demais convites pontuais pendentes.
       security:
         - webSession: []
           csrfToken: []
@@ -1492,6 +1511,8 @@ paths:
             type: string
             format: uuid
       responses:
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Interação aceita
           content:
@@ -1545,12 +1566,15 @@ paths:
       tags: [Matchmaking]
       operationId: declineInteraction
       summary: Recusar candidatura ou convite pendente
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: No backend atual o destinatário pode recusar um convite SPOT_INVITATION pendente.
       security:
         - webSession: []
           csrfToken: []
         - nativeSession: []
       responses:
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Interação recusada.
           content:
@@ -1567,12 +1591,15 @@ paths:
       tags: [Matchmaking]
       operationId: cancelInteraction
       summary: Cancelar candidatura ou convite pendente enviado por si
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: No backend atual o remetente pode cancelar um convite SPOT_INVITATION pendente.
       security:
         - webSession: []
           csrfToken: []
         - nativeSession: []
       responses:
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
         '200':
           description: Interação cancelada antes do aceite.
           content:

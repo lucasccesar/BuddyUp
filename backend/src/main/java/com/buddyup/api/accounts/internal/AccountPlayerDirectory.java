@@ -21,8 +21,18 @@ class AccountPlayerDirectory implements ActivePlayers {
 	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
 	public Set<UUID> lockActivePlayers(UUID first, UUID second) {
-		return Set.copyOf(jdbc.queryForList("""
-				select id from buddyup.account where id in (?, ?) and state = 'ACTIVE' order by id for share
-				""", UUID.class, first, second));
+		return lock(first, second, "for share");
+	}
+
+	@Override
+	@Transactional(propagation = Propagation.MANDATORY)
+	public Set<UUID> lockActivePlayersForUpdate(UUID first, UUID second) {
+		return lock(first, second, "for no key update");
+	}
+
+	private Set<UUID> lock(UUID first, UUID second, String lockClause) {
+		return Set.copyOf(jdbc.queryForList(
+				"select id from buddyup.account where id in (?, ?) and state = 'ACTIVE' order by id " + lockClause,
+				UUID.class, first, second));
 	}
 }

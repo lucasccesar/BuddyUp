@@ -87,6 +87,29 @@ class SpotPublicationRepository {
 		jdbc.update("update buddyup.spot_publication set revision = revision + 1 where id = ?", publicationId);
 	}
 
+	void occupyPosition(UUID publicationId, UUID positionId, OffsetDateTime now) {
+		int updated = jdbc.update("""
+				update buddyup.spot_publication_position set occupied = occupied + 1
+				where publication_id = ? and id = ? and display_order is not null and occupied < quantity
+				""", publicationId, positionId);
+		if (updated != 1) throw new IllegalStateException("Open position required");
+		var status = jdbc.queryForObject("""
+				update buddyup.spot_publication publication set revision = revision + 1,
+				    status = case when exists (
+				        select 1 from buddyup.spot_publication_position position
+				        where position.publication_id = publication.id and position.display_order is not null
+				          and position.occupied < position.quantity
+				    ) then 'OPEN' else 'FULL' end
+				where id = ? returning status
+				""", String.class, publicationId);
+		if ("FULL".equals(status)) {
+			jdbc.update("""
+					update buddyup.spot_application set status = 'CLOSED', close_reason = 'SLOT_FILLED', closed_at = ?
+					where publication_id = ? and status in ('PENDING', 'RECONFIRMATION_REQUIRED')
+					""", now, publicationId);
+		}
+	}
+
 	void close(UUID publicationId) {
 		jdbc.update("""
 				update buddyup.spot_publication set status = 'CLOSED', close_reason = 'AUTHOR_CLOSED', revision = revision + 1

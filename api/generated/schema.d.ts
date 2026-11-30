@@ -620,12 +620,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Consultar disponibilidades próprias por jogo */
+        /**
+         * Consultar disponibilidades próprias por jogo
+         * @description No backend atual retorna itens SPOT_PLAYER da sessão e estados finais dos últimos 7 dias.
+         */
         get: operations["listOwnAvailabilities"];
         put?: never;
         /**
          * Ativar disponibilidade pontual ou recorrente por jogo
-         * @description Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias. Um convite enviado enquanto o item está ativo tem prazo próprio.
+         * @description Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias. Um convite enviado enquanto o item está ativo tem prazo próprio. A implementação atual aceita apenas o fluxo SPOT_PLAYER.
          */
         post: operations["createAvailabilities"];
         delete?: never;
@@ -643,13 +646,16 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Consultar disponibilidade por jogo */
+        /**
+         * Consultar disponibilidade por jogo
+         * @description No backend atual consulta o item SPOT_PLAYER por ID com sessão autenticada.
+         */
         get: operations["getAvailability"];
         put?: never;
         post?: never;
         /**
          * Encerrar disponibilidade própria por jogo
-         * @description O cancelamento manual encerra os convites pendentes vinculados ao item com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item preserva os convites já enviados até o prazo próprio de cada convite.
+         * @description O cancelamento manual encerra os convites pendentes vinculados ao item com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item preserva os convites já enviados até o prazo próprio de cada convite. A implementação atual cobre somente itens SPOT_PLAYER.
          */
         delete: operations["cancelAvailability"];
         options?: never;
@@ -690,7 +696,7 @@ export interface paths {
         put?: never;
         /**
          * Enviar convite para pessoa disponível
-         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente; o vencimento da disponibilidade não encerra o convite já enviado.
+         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente; o vencimento da disponibilidade não encerra o convite já enviado. A implementação atual cobre convites SPOT, com uma posição vinculada ou direto por jogo.
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -708,7 +714,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Consultar estado e prazo de candidatura ou convite */
+        /**
+         * Consultar estado e prazo de candidatura ou convite
+         * @description No backend atual apenas os participantes de convites SPOT_INVITATION podem consultar esta operação.
+         */
         get: operations["getInteraction"];
         put?: never;
         post?: never;
@@ -729,7 +738,7 @@ export interface paths {
         put?: never;
         /**
          * Aceitar uma candidatura ou um convite
-         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso.
+         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. O backend atual aceita convites SPOT_INVITATION. Ao aceitar, encerra a disponibilidade pontual e os demais convites pontuais pendentes.
          */
         post: operations["acceptInteraction"];
         delete?: never;
@@ -749,7 +758,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Recusar candidatura ou convite pendente */
+        /**
+         * Recusar candidatura ou convite pendente
+         * @description No backend atual o destinatário pode recusar um convite SPOT_INVITATION pendente.
+         */
         post: operations["declineInteraction"];
         delete?: never;
         options?: never;
@@ -768,7 +780,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancelar candidatura ou convite pendente enviado por si */
+        /**
+         * Cancelar candidatura ou convite pendente enviado por si
+         * @description No backend atual o remetente pode cancelar um convite SPOT_INVITATION pendente.
+         */
         post: operations["cancelInteraction"];
         delete?: never;
         options?: never;
@@ -3216,6 +3231,8 @@ export interface operations {
             };
             400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     createAvailabilities: {
@@ -3244,6 +3261,7 @@ export interface operations {
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     getAvailability: {
@@ -3266,8 +3284,11 @@ export interface operations {
                     "application/json": components["schemas"]["Availability"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     cancelAvailability: {
@@ -3303,10 +3324,12 @@ export interface operations {
                     "application/json": components["schemas"]["Availability"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     renewAvailability: {
@@ -3364,6 +3387,7 @@ export interface operations {
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
             422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     getInteraction: {
@@ -3386,8 +3410,11 @@ export interface operations {
                     "application/json": components["schemas"]["Interaction"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     acceptInteraction: {
@@ -3416,6 +3443,7 @@ export interface operations {
                     "application/json": components["schemas"]["AcceptedInteraction"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             /** @description Sessão ausente, expirada ou inválida */
             401: {
                 headers: {
@@ -3469,6 +3497,7 @@ export interface operations {
             };
             409: components["responses"]["MatchmakingStateConflict"];
             422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     declineInteraction: {
@@ -3491,10 +3520,12 @@ export interface operations {
                     "application/json": components["schemas"]["Interaction"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     cancelInteraction: {
@@ -3517,10 +3548,12 @@ export interface operations {
                     "application/json": components["schemas"]["Interaction"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     leaveAcceptedInteraction: {

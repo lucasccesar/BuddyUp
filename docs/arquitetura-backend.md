@@ -42,3 +42,9 @@ O PostgreSQL garante uma publicação `OPEN` por autor e jogo com um índice ún
 A migração `V9__create_friendships.sql` vincula um pedido a duas contas. O PostgreSQL ordena os IDs do par em colunas geradas e aplica um índice único aos estados `PENDING` e `ACCEPTED`. O mesmo par pode criar um novo pedido após recusa, cancelamento ou remoção. As consultas paginadas usam índices por remetente e destinatário, com data e ID como chaves de ordenação.
 
 O módulo `social` usa `ActivePlayers` para bloquear as contas ativas em ordem de ID dentro da transação. Os comandos de transição bloqueiam o pedido depois das contas e verificam o estado antes de gravar, para que aceite, recusa e cancelamento concorrentes não se sobrescrevam. As regras de visibilidade e transição estão no [guia de amizades](amizades.md).
+
+### Disponibilidade e convites pontuais
+
+A migração `V10__create_spot_availabilities_and_invitations.sql` liga cada item a uma conta e a um jogo do catálogo. O índice único parcial mantém um item ativo por conta e jogo. O convite referencia a conta que declarou a disponibilidade e, quando vinculado a uma vaga, a posição da mesma publicação. Índices parciais localizam convites pendentes por destinatário, disponibilidade e publicação.
+
+Comandos de disponibilidade e convite bloqueiam as contas ativas em ordem de ID. Quando há vaga, o serviço bloqueia a publicação em seguida, revalida a elegibilidade e ocupa a posição com uma condição de capacidade no PostgreSQL. O bloqueio da conta destinatária também serializa dois aceites da mesma pessoa em publicações diferentes. A publicação, o convite aceito e os encerramentos relacionados são gravados na mesma transação. Consulte as [regras dos convites pontuais](proposta-pd-12-encontros.md#disponibilidade-e-convites-pontuais-no-backend).

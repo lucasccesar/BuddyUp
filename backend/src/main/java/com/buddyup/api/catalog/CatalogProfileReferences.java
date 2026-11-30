@@ -1,10 +1,13 @@
 package com.buddyup.api.catalog;
 
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface CatalogProfileReferences {
 	Optional<Game> game(UUID publicId);
+	Map<UUID, Game> games(Set<UUID> publicIds);
 	Optional<UUID> platform(Game game, UUID publicId);
 	Optional<UUID> role(Game game, UUID publicId);
 	Optional<Mode> mode(Game game, UUID publicId);
