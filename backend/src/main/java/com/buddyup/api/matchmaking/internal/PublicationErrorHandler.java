@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = SpotPublicationController.class)
+@RestControllerAdvice(assignableTypes = {SpotPublicationController.class, SpotAvailabilityController.class,
+		SpotInvitationController.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 class PublicationErrorHandler {
 	private static final Logger LOGGER = LoggerFactory.getLogger(PublicationErrorHandler.class);
@@ -35,7 +36,7 @@ class PublicationErrorHandler {
 
 	@ExceptionHandler(RuntimeException.class)
 	ResponseEntity<ProblemDetail> handleUnexpectedFailure(RuntimeException failure) {
-		LOGGER.error("Unexpected failure in spot publications ({})", failure.getClass().getSimpleName());
+		LOGGER.error("Unexpected failure in matchmaking ({})", failure.getClass().getSimpleName());
 		return handlePublicationFailure(new PublicationFailure(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"));
 	}
 }

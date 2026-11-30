@@ -1,6 +1,6 @@
 # Proposta PD-12: contratos dos quatro fluxos de encontro
 
-**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). A [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32) implementa a criação, consulta, edição e encerramento de publicações pontuais.
+**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). A [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32) implementa a criação, consulta, edição e encerramento de publicações pontuais. A [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34) implementa disponibilidade e convites pontuais.
 
 ## Fontes e alcance
 
@@ -21,6 +21,14 @@ O contrato cobre operações autenticadas. Perfis e publicações são visíveis
 | Pessoa disponível para entrar em equipe | Disponibilidade `RECURRING_PLAYER`, com um item por jogo | Pode incluir vários jogos; convite exige publicação recorrente com vaga | Item ativo por 7 dias. Convite dura no máximo 3 dias. Aceite encerra apenas o item e os convites pendentes daquele jogo. |
 
 Uma publicação usa `modeId` ativo e posições vinculadas ao modo. Para modos com funções, cada posição aponta para `roleId`; sem funções, a posição representa quantidade. O convite pontual sem publicação pode usar apenas `gameId`; o convite recorrente exige publicação e posição. `expiresAt` e todos os instantes são UTC ISO 8601. O cliente exibe o horário local sem alterar a regra do servidor.
+
+### Disponibilidade e convites pontuais no backend
+
+`SpotAvailabilityService` abre os itens para jogos ativos em uma única transação. Um mesmo jogo pode ter um item ativo por jogador. A consulta própria inclui os estados finais dos últimos sete dias. Cancelar manualmente um item encerra os convites pendentes vinculados a ele. A API calcula o vencimento no instante da consulta ou do comando.
+
+`SpotInvitationService` exige que o prazo da disponibilidade esteja vigente ao criar o convite. O convite direto verifica o jogo e o convite com vaga verifica a publicação do remetente e sua posição. O destinatário pode aceitar ou recusar, e o remetente pode cancelar. O aceite encerra os itens de disponibilidade ainda ativos e os outros convites pontuais pendentes do destinatário, inclusive de outros jogos. Um convite com vaga também ocupa a posição na mesma transação. Encerrar a publicação fecha os convites vinculados e preserva os diretos.
+
+Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indicadas como disponíveis no [OpenAPI](../api/openapi.yaml). Comandos do site usam cookie e CSRF, e comandos do app usam sessão nativa. O contrato das rotas já usadas pelas versões instaladas foi preservado. Lembretes e renovação pertencem à #37. O chat do convite depende da entrega da #49.
 
 ### Dependência do catálogo e do perfil
 

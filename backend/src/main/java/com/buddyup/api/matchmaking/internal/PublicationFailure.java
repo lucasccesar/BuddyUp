@@ -13,7 +13,7 @@ final class PublicationFailure extends RuntimeException {
 		this(status, code, null);
 	}
 
-	private PublicationFailure(HttpStatus status, String code, Map<String, Object> current) {
+	PublicationFailure(HttpStatus status, String code, Map<String, Object> current) {
 		super(code);
 		this.status = status;
 		this.code = code;

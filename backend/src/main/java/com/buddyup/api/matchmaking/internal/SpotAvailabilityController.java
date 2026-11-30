@@ -1,0 +1,58 @@
+package com.buddyup.api.matchmaking.internal;
+
+import java.util.UUID;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.buddyup.api.accounts.ActiveAccountSession;
+
+@RestController
+@RequestMapping("/v1/availabilities")
+class SpotAvailabilityController {
+
+	private final ActiveAccountSession sessions;
+	private final SpotAvailabilityService availabilities;
+
+	SpotAvailabilityController(ActiveAccountSession sessions, SpotAvailabilityService availabilities) {
+		this.sessions = sessions;
+		this.availabilities = availabilities;
+	}
+
+	@PostMapping
+	ResponseEntity<AvailabilityBatch> createAvailabilities(@Valid @RequestBody CreateAvailability body,
+			HttpServletRequest request) {
+		var created = availabilities.createAvailabilities(sessions.activeAccount(request, true), body);
+		return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(created);
+	}
+
+	@GetMapping
+	ResponseEntity<AvailabilityBatch> listOwnAvailabilities(@RequestParam(required = false) AvailabilityKind kind,
+			HttpServletRequest request) {
+		var items = availabilities.listOwnAvailabilities(sessions.activeAccount(request, false), kind);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(items);
+	}
+
+	@GetMapping("/{availabilityId}")
+	ResponseEntity<SpotAvailability> getAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
+		sessions.activeAccount(request, false);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(availabilities.getAvailability(availabilityId));
+	}
+
+	@DeleteMapping("/{availabilityId}")
+	ResponseEntity<SpotAvailability> cancelAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
+		var item = availabilities.cancelAvailability(sessions.activeAccount(request, true), availabilityId);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(item);
+	}
+}

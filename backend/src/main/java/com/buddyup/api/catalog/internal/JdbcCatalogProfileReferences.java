@@ -1,6 +1,9 @@
 package com.buddyup.api.catalog.internal;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,6 +26,22 @@ class JdbcCatalogProfileReferences implements CatalogProfileReferences {
 				where is_active and md5(jsonb_build_array('games', source_catalog, id)::text)::uuid = ?
 				""", (row, number) -> new Game(row.getString(1), row.getObject(2, UUID.class)), publicId)
 				.stream().findFirst();
+	}
+
+	@Override
+	public Map<UUID, Game> games(Set<UUID> publicIds) {
+		return jdbc.query("""
+				select id, source_catalog, md5(jsonb_build_array('games', source_catalog, id)::text)::uuid as public_id
+				from buddyup.catalog_games where is_active
+				and md5(jsonb_build_array('games', source_catalog, id)::text)::uuid = any(?)
+				""", statement -> statement.setArray(1, statement.getConnection().createArrayOf("uuid", publicIds.toArray())), row -> {
+			var games = new HashMap<UUID, Game>();
+			while (row.next()) {
+				games.put(row.getObject("public_id", UUID.class),
+						new Game(row.getString("source_catalog"), row.getObject("id", UUID.class)));
+			}
+			return games;
+		});
 	}
 
 	@Override
