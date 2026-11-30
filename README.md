@@ -63,11 +63,18 @@ Execute os comandos no diretório indicado:
 
 | Diretório | Comandos | Resultado esperado |
 | --- | --- | --- |
-| `backend/` | `.\mvnw.cmd verify` | Fronteiras dos módulos, migração inicial em PostgreSQL e empacotamento são verificados. O Testcontainers sobe um banco temporário com o Docker. |
+| `backend/` | `.\mvnw.cmd verify` | Executa a suíte unitária e de integração, verifica migrações e fronteiras dos módulos e gera o JAR. O Testcontainers sobe bancos PostgreSQL temporários com o Docker. |
+| `api/` | `npm run lint`, `npm run check:types`, `npm test`, `npm run check:compatibility` | Valida o OpenAPI, os tipos gerados, o mock e a compatibilidade com `origin/main`. Execute `npm ci` antes das checagens. |
 | `web/` | `npm run lint`, `npm run typecheck`, `npm run build` | Lint, tipos e build de produção passam. |
 | `mobile/` | `npm run lint`, `npm run typecheck`, `npx expo export --platform all` | Lint, tipos e geração dos bundles Android e iOS passam. Confira a tela em aparelho ou simulador para validar a execução nativa. |
 
 O workflow **Verificar monorepo** executa as checagens por área nos PRs para a `main`. Para validar o onboarding, em um clone limpo, inicie as três partes seguindo este README e registre os comandos, as plataformas testadas e os resultados no PR.
+
+### Evidências do backend no CI
+
+Na aba **Checks** do PR, abra a execução de **Verificar monorepo** e consulte o resumo **Evidências do backend**. Ele mostra o teste unitário de expiração com relógio controlado, os testes de renovação de sessão, concorrência e migração em PostgreSQL e as checagens do OpenAPI. Os resultados dos testes Java vêm dos relatórios XML do Maven Surefire. A etapa exige que os cenários de referência apareçam no relatório e passem.
+
+Use `TestClock` em testes de prazo para avançar o tempo sem espera. `PostgresTestContainer.create()` prepara uma instância PostgreSQL isolada por classe de teste. Nos testes Spring, `@ServiceConnection` fornece a conexão ao contexto. Nos testes de atualização de esquema, aplique a versão anterior com Flyway e prepare os dados de exemplo antes de migrar.
 
 Para adicionar módulos, APIs internas ou migrações, consulte a [arquitetura do backend](docs/arquitetura-backend.md).
 

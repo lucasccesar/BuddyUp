@@ -5,17 +5,23 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
@@ -27,17 +33,21 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import com.buddyup.api.testing.PostgresTestContainer;
+import com.buddyup.api.testing.TestClock;
+
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+		properties = "buddyup.accounts.mail-poll-ms=3600000")
 @DirtiesContext
 class AccountRecoveryTest {
 	@Container
 	@ServiceConnection
-	static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+	static final PostgreSQLContainer postgres = PostgresTestContainer.create();
 
 	@Container
 	static final GenericContainer<?> mailpit = new GenericContainer<>(DockerImageName.parse("axllent/mailpit:v1.34.0"))
@@ -46,6 +56,7 @@ class AccountRecoveryTest {
 	private static final String ORIGINAL_PASSWORD = "original-test-password";
 	private static final String REPLACEMENT_PASSWORD = "replacement-test-password";
 	private static final String WEB_ORIGIN = "https://buddyup.example.test";
+	private static final Instant START = Instant.parse("2026-11-30T15:00:00Z");
 
 	@DynamicPropertySource
 	static void recoveryProperties(DynamicPropertyRegistry registry) {
@@ -61,18 +72,36 @@ class AccountRecoveryTest {
 	@Autowired ObjectMapper json;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
+	@Autowired AccountMail accountMail;
+	@Autowired TestClock clock;
+
+	@BeforeEach
+	void resetClock() {
+		clock.setInstant(START);
+	}
 
 	@Test
 	@DisplayName("[resetPassword] Should Reject A Reset Token - When It Has Expired")
 	void shouldRejectResetTokenWhenItHasExpired() throws Exception {
 		var account = account();
 		String token = resetToken(account.email());
-		jdbc.update("""
-				update buddyup.auth_challenge set expires_at = now() - interval '1 second'
-				where account_id = ? and kind = 'PASSWORD_RESET'
-				""", account.id());
+		clock.setInstant(START.plus(Duration.ofMinutes(30)));
 		assertProblem(reset(token), 401, "AUTHENTICATION_FAILED");
 		assertThat(login(account.email(), ORIGINAL_PASSWORD).statusCode()).isEqualTo(200);
+	}
+
+	@Test
+	@DisplayName("[getCurrentSession] Should Renew The Session Deadline - When A Native Session Is Used Before Expiring")
+	void shouldRenewSessionDeadlineWhenNativeSessionIsUsedBeforeExpiring() throws Exception {
+		String token = loginToken(account());
+		clock.setInstant(START.plus(Duration.ofHours(23)));
+		assertThat(session(token).statusCode()).isEqualTo(200);
+
+		clock.setInstant(START.plus(Duration.ofHours(24)));
+		assertThat(session(token).statusCode()).isEqualTo(200);
+
+		clock.setInstant(START.plus(Duration.ofHours(48)));
+		assertProblem(session(token), 401, "SESSION_REQUIRED");
 	}
 
 	@Test
@@ -141,6 +170,7 @@ class AccountRecoveryTest {
 		assertThat(confirmChange(session, id, code).statusCode()).isEqualTo(204);
 		assertProblem(confirmChange(session, id, code), 401, "AUTHENTICATION_FAILED");
 		assertThat(currentEmail(account)).isEqualTo(newEmail);
+		accountMail.deliverPendingMail();
 		assertThat(mail(account.email(), "E-mail da conta alterado")).contains(newEmail);
 		assertProblem(reset(oldResetToken), 401, "AUTHENTICATION_FAILED");
 		assertThat(jdbc.queryForObject("select display_name from buddyup.player_profile where account_id = ?",
@@ -176,10 +206,11 @@ class AccountRecoveryTest {
 
 	private TestAccount account() {
 		var account = new TestAccount(UUID.randomUUID(), randomEmail());
+		var now = OffsetDateTime.now(clock);
 		jdbc.update("""
 				insert into buddyup.account (id, email_normalized, email_verified_at, password_hash, state, created_at)
-				values (?, ?, now(), ?, 'ACTIVE', now())
-				""", account.id(), account.email(), passwords.encode(ORIGINAL_PASSWORD));
+				values (?, ?, ?, ?, 'ACTIVE', ?)
+				""", account.id(), account.email(), now, passwords.encode(ORIGINAL_PASSWORD), now);
 		jdbc.update("""
 				insert into buddyup.player_profile (account_id, display_name, nickname, nickname_key, country_or_region_code)
 				values (?, 'Player Test', ?, ?, 'BR')
@@ -222,6 +253,7 @@ class AccountRecoveryTest {
 	private String resetToken(String email) throws Exception {
 		assertThat(send("POST", "/v1/auth/password-reset-requests", Map.of("email", email), Map.of()).statusCode())
 				.isEqualTo(202);
+		accountMail.deliverPendingMail();
 		return match(mail(email, "Redefinição de senha"), "/redefinir-senha#token=([A-Za-z0-9_-]{43})");
 	}
 
@@ -285,4 +317,13 @@ class AccountRecoveryTest {
 	}
 
 	private record TestAccount(UUID id, String email) {}
+
+	@TestConfiguration(proxyBeanMethods = false)
+	static class ClockConfiguration {
+		@Bean
+		@Primary
+		TestClock accountClock() {
+			return new TestClock(START);
+		}
+	}
 }

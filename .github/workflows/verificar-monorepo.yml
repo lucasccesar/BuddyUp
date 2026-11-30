@@ -21,6 +21,7 @@ jobs:
           cache: npm
           cache-dependency-path: api/package-lock.json
       - name: Verificar contrato OpenAPI
+        id: openapi
         working-directory: api
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -36,8 +37,19 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - run: sh ./mvnw -B verify
+      - name: Executar testes do backend e empacotar
+        id: maven
+        run: sh ./mvnw -B verify
         working-directory: backend
+      - name: Publicar evidências do backend
+        if: ${{ !cancelled() }}
+        env:
+          OPENAPI_OUTCOME: ${{ steps.openapi.outcome }}
+          MAVEN_OUTCOME: ${{ steps.maven.outcome }}
+        run: |
+          python3 .github/scripts/summarize_backend_checks.py \
+            --reports backend/target/surefire-reports \
+            --openapi "$OPENAPI_OUTCOME" --maven "$MAVEN_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
       - name: Verificar carga inicial do catálogo
         working-directory: backend
         run: |

@@ -1,5 +1,6 @@
 package com.buddyup.api.tasks.internal;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -12,9 +13,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
-import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -25,19 +27,22 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.buddyup.api.tasks.TaskHandler;
 import com.buddyup.api.tasks.TaskOrigin;
 import com.buddyup.api.tasks.TaskQueue;
+import com.buddyup.api.testing.PostgresTestContainer;
+import com.buddyup.api.testing.TestClock;
 
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
-@SpringBootTest(properties = {"buddyup.tasks.poll-ms=60000", "buddyup.tasks.retry-base-seconds=1"})
+@SpringBootTest(properties = {"buddyup.tasks.poll-ms=3600000", "buddyup.tasks.retry-base-seconds=1"})
 class PersistentTaskQueueTest {
 	private static final String TASK_TYPE = "test.delivery";
+	private static final Instant START = Instant.parse("2026-11-30T15:00:00Z");
 
 	@Container
 	@ServiceConnection
-	static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+	static final PostgreSQLContainer postgres = PostgresTestContainer.create();
 
 	@DynamicPropertySource
 	static void testProperties(DynamicPropertyRegistry registry) {
@@ -50,9 +55,11 @@ class PersistentTaskQueueTest {
 	@Autowired JdbcTemplate jdbc;
 	@Autowired ObjectMapper json;
 	@Autowired TestTaskHandler handler;
+	@Autowired TestClock clock;
 
 	@BeforeEach
 	void reset() {
+		clock.setInstant(START);
 		jdbc.update("delete from buddyup.persistent_task");
 		jdbc.execute("create table if not exists buddyup.test_task_effect (task_id uuid primary key)");
 		jdbc.update("delete from buddyup.test_task_effect");
@@ -63,7 +70,7 @@ class PersistentTaskQueueTest {
 	@DisplayName("[enqueue] Should Return The Existing Task - When Delivery Is Requested Twice")
 	void shouldReturnExistingTaskWhenDeliveryIsRequestedTwice() {
 		String key = UUID.randomUUID().toString();
-		OffsetDateTime expiresAt = OffsetDateTime.now().plusHours(1);
+		OffsetDateTime expiresAt = OffsetDateTime.now(clock).plusHours(1);
 		UUID first = queue.enqueue(TASK_TYPE, key, json.createObjectNode().put("value", "first"), null,
 				expiresAt);
 		UUID duplicate = queue.enqueue(TASK_TYPE, key, json.createObjectNode().put("value", "second"), null,
@@ -80,7 +87,7 @@ class PersistentTaskQueueTest {
 		UUID activityId = UUID.randomUUID();
 		var origin = new TaskOrigin("matchmaking.application", activityId);
 		String key = "application:" + activityId;
-		OffsetDateTime expiresAt = OffsetDateTime.now().plusHours(1);
+		OffsetDateTime expiresAt = OffsetDateTime.now(clock).plusHours(1);
 		UUID internalId = queue.enqueue("notification.in_app", key,
 				json.createObjectNode().put("activityId", activityId.toString()), origin, expiresAt);
 		UUID pushId = queue.enqueue("notification.push", key,
@@ -89,8 +96,8 @@ class PersistentTaskQueueTest {
 		assertThat(pushId).isNotEqualTo(internalId);
 		assertThat(jdbc.queryForObject("select count(*) from buddyup.persistent_task where origin_type = ? and origin_id = ?",
 				Integer.class, origin.type(), activityId)).isEqualTo(2);
-		jdbc.update("update buddyup.persistent_task set status = 'COMPLETED', completed_at = now() where id = ?",
-				internalId);
+		jdbc.update("update buddyup.persistent_task set status = 'COMPLETED', completed_at = ? where id = ?",
+				OffsetDateTime.now(clock), internalId);
 		assertThat(jdbc.queryForObject("select status from buddyup.persistent_task where id = ?", String.class,
 				internalId)).isEqualTo("COMPLETED");
 		assertThat(jdbc.queryForObject("select status from buddyup.persistent_task where id = ?", String.class,
@@ -104,8 +111,8 @@ class PersistentTaskQueueTest {
 		jdbc.update("insert into buddyup.test_task_effect (task_id) values (?)", taskId);
 		jdbc.update("""
 				update buddyup.persistent_task set status = 'RUNNING', lease_owner = ?,
-				       lease_until = now() - interval '1 second', attempt_count = 1 where id = ?
-				""", UUID.randomUUID(), taskId);
+				       lease_until = ?, attempt_count = 1 where id = ?
+				""", UUID.randomUUID(), OffsetDateTime.now(clock).minusSeconds(1), taskId);
 
 		worker.processBatch();
 
@@ -118,7 +125,7 @@ class PersistentTaskQueueTest {
 	@DisplayName("[claim] Should Keep An Active Lease Exclusive - When Another Worker Polls")
 	void shouldKeepActiveLeaseExclusiveWhenAnotherWorkerPolls() {
 		UUID taskId = enqueue("lease-" + UUID.randomUUID());
-		OffsetDateTime now = OffsetDateTime.now();
+		OffsetDateTime now = OffsetDateTime.now(clock);
 		var firstWorkerTasks = repository.claim(UUID.randomUUID(), now, now.plusMinutes(1), 1, List.of(TASK_TYPE));
 		var secondWorkerTasks = repository.claim(UUID.randomUUID(), now.plusSeconds(1), now.plusMinutes(1), 1,
 				List.of(TASK_TYPE));
@@ -135,7 +142,9 @@ class PersistentTaskQueueTest {
 
 		worker.processBatch();
 		assertThat(status(taskId)).isEqualTo("PENDING");
-		jdbc.update("update buddyup.persistent_task set available_at = now() where id = ?", taskId);
+		worker.processBatch();
+		assertThat(handler.invocations(taskId)).isEqualTo(1);
+		clock.setInstant(START.plusSeconds(1));
 		worker.processBatch();
 
 		assertThat(status(taskId)).isEqualTo("COMPLETED");
@@ -144,13 +153,11 @@ class PersistentTaskQueueTest {
 	}
 
 	@Test
-	@DisplayName("[processBatch] Should Expire A Task Without Running It - When Its Deadline Has Passed")
-	void shouldExpireTaskWithoutRunningItWhenItsDeadlineHasPassed() {
-		UUID taskId = enqueue("expired-" + UUID.randomUUID());
-		jdbc.update("""
-				update buddyup.persistent_task set created_at = now() - interval '10 seconds',
-				       expires_at = now() - interval '1 second' where id = ?
-				""", taskId);
+	@DisplayName("[processBatch] Should Expire A Task Without Running It - When The Deadline Is Reached")
+	void shouldExpireTaskWithoutRunningItWhenDeadlineIsReached() {
+		var deadline = OffsetDateTime.now(clock).plusSeconds(1);
+		UUID taskId = queue.enqueue(TASK_TYPE, "expired-" + UUID.randomUUID(), json.createObjectNode(), null, deadline);
+		clock.setInstant(deadline.toInstant());
 
 		worker.processBatch();
 
@@ -161,7 +168,7 @@ class PersistentTaskQueueTest {
 
 	private UUID enqueue(String key) {
 		return queue.enqueue(TASK_TYPE, key, json.createObjectNode().put("value", "test"), null,
-				OffsetDateTime.now().plusHours(1));
+				OffsetDateTime.now(clock).plusHours(1));
 	}
 
 	private String status(UUID taskId) {
@@ -181,6 +188,12 @@ class PersistentTaskQueueTest {
 	@TestConfiguration(proxyBeanMethods = false)
 	static class TestHandlers {
 		@Bean TestTaskHandler testTaskHandler(JdbcTemplate jdbc) { return new TestTaskHandler(jdbc); }
+
+		@Bean
+		@Primary
+		TestClock taskClock() {
+			return new TestClock(START);
+		}
 	}
 
 	static class TestTaskHandler implements TaskHandler {

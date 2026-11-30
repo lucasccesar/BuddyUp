@@ -4,14 +4,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +26,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import com.buddyup.api.testing.PostgresTestContainer;
+import com.buddyup.api.testing.TestClock;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -46,13 +47,13 @@ class SpotPublicationHttpTest {
 
 	@Container
 	@ServiceConnection
-	static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+	static final PostgreSQLContainer postgres = PostgresTestContainer.create();
 
 	@LocalServerPort int port;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired ObjectMapper json;
 	@Autowired PasswordEncoder passwords;
-	@Autowired PublicationClock clock;
+	@Autowired TestClock clock;
 
 	private final HttpClient http = HttpClient.newHttpClient();
 	private UUID owner;
@@ -70,7 +71,7 @@ class SpotPublicationHttpTest {
 
 	@BeforeEach
 	void seed() throws Exception {
-		clock.instant = START;
+		clock.setInstant(START);
 		owner = account();
 		ownerToken = token(owner);
 		source = "spot-test-" + UUID.randomUUID();
@@ -147,10 +148,10 @@ class SpotPublicationHttpTest {
 		var created = read(create(casual, slot), 201);
 		String path = path(created);
 		assertThat(Instant.parse(created.path("expiresAt").asText())).isEqualTo(START.plusSeconds(1_200));
-		clock.instant = START.plusSeconds(1_199);
+		clock.setInstant(START.plusSeconds(1_199));
 		assertThat(read(send("GET", path, null, ownerToken), 200).path("status").asText()).isEqualTo("OPEN");
 		assertProblem(create(casual, slot), 409, "PUBLICATION_LIMIT_REACHED");
-		clock.instant = START.plusSeconds(1_200);
+		clock.setInstant(START.plusSeconds(1_200));
 		var expired = read(send("GET", path, null, ownerToken), 200);
 		assertThat(expired.path("status").asText()).isEqualTo("EXPIRED");
 		assertThat(expired.path("revision").asInt()).isEqualTo(2);
@@ -170,7 +171,7 @@ class SpotPublicationHttpTest {
 		var request = publication(casual, position(null, 1, Map.of()));
 		var first = http.sendAsync(request("POST", PUBLICATIONS, request, bearer(ownerToken)), HttpResponse.BodyHandlers.ofString());
 		var second = http.sendAsync(request("POST", PUBLICATIONS, request, bearer(ownerToken)), HttpResponse.BodyHandlers.ofString());
-		CompletableFuture.allOf(first, second).join();
+		CompletableFuture.allOf(first, second).get(20, TimeUnit.SECONDS);
 		assertThat(List.of(first.join().statusCode(), second.join().statusCode())).containsExactlyInAnyOrder(201, 409);
 		assertProblem(first.join().statusCode() == 409 ? first.join() : second.join(), 409, "PUBLICATION_LIMIT_REACHED");
 		assertThat(publicationCount()).isEqualTo(1);
@@ -406,21 +407,8 @@ class SpotPublicationHttpTest {
 	static class ClockConfiguration {
 		@Bean
 		@Primary
-		PublicationClock publicationClock() {
-			return new PublicationClock();
+		TestClock publicationClock() {
+			return new TestClock(START);
 		}
-	}
-
-	static class PublicationClock extends Clock {
-		private volatile Instant instant = START;
-
-		@Override
-		public Instant instant() { return instant; }
-
-		@Override
-		public ZoneId getZone() { return ZoneOffset.UTC; }
-
-		@Override
-		public Clock withZone(ZoneId zone) { return Clock.fixed(instant, zone); }
 	}
 }
