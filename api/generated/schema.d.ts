@@ -490,7 +490,7 @@ export interface paths {
         put?: never;
         /**
          * Publicar vagas pontuais ou recrutamento recorrente
-         * @description Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias.
+         * @description Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias. Na publicação pontual, o autor conta na capacidade do modo e os limites por função vêm do catálogo. O backend atual aceita SPOT_GROUP; o tipo RECURRING_RECRUITMENT é planejado e retorna 400 nesta etapa.
          */
         post: operations["createPublication"];
         delete?: never;
@@ -508,7 +508,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Consultar publicação e posições atualizadas */
+        /**
+         * Consultar publicação e posições atualizadas
+         * @description Disponível para publicações pontuais. O prazo é avaliado pelo relógio do servidor.
+         */
         get: operations["getPublication"];
         put?: never;
         post?: never;
@@ -517,7 +520,7 @@ export interface paths {
         head?: never;
         /**
          * Editar posições e requisitos de uma publicação
-         * @description Preserva candidaturas que ainda têm posição compatível. Encerra as que perderam todas as opções com closeReason REQUIREMENTS_CHANGED.
+         * @description Disponível para publicações pontuais abertas e exige a revisão atual. Preserva candidaturas que ainda têm posição escolhida compatível. Encerra as que perderam todas as opções com closeReason REQUIREMENTS_CHANGED. A edição não altera o vencimento original nem descarta vagas ocupadas.
          */
         patch: operations["updatePublication"];
         trace?: never;
@@ -533,7 +536,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Encerrar publicação própria */
+        /**
+         * Encerrar publicação própria
+         * @description Disponível para publicações pontuais. Repetir um encerramento manual retorna o mesmo estado.
+         */
         post: operations["closePublication"];
         delete?: never;
         options?: never;
@@ -1626,7 +1632,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
-        /** @description A sessão não pertence ao autor ou participante autorizado, ou a prova CSRF é inválida. */
+        /** @description A sessão não permite a operação, a origem ou prova CSRF é inválida ou a conta não tem perfil completo. */
         MatchmakingForbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1668,6 +1674,23 @@ export interface components {
             };
             content: {
                 "application/problem+json": components["schemas"]["MatchmakingStateProblem"];
+            };
+        };
+        /** @description Falha interna ao processar a operação. */
+        MatchmakingUnexpected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Internal Server Error",
+                 *       "status": 500,
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
     };
@@ -2674,6 +2697,7 @@ export interface operations {
             403: components["responses"]["MatchmakingForbidden"];
             409: components["responses"]["MatchmakingStateConflict"];
             422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     getPublication: {
@@ -2696,8 +2720,11 @@ export interface operations {
                     "application/json": components["schemas"]["Publication"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     updatePublication: {
@@ -2730,6 +2757,7 @@ export interface operations {
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
             422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     closePublication: {
@@ -2752,10 +2780,12 @@ export interface operations {
                     "application/json": components["schemas"]["Publication"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     renewPublication: {

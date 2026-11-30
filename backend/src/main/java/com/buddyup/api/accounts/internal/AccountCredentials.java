@@ -8,11 +8,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
+import com.buddyup.api.accounts.ActiveAccountSession;
 import com.buddyup.api.accounts.internal.AccountSessions.Channel;
 import com.buddyup.api.accounts.internal.AccountSessions.Credential;
 
 @Component
-class AccountCredentials {
+class AccountCredentials implements ActiveAccountSession {
 	private static final String SESSION_COOKIE = "__Host-buddyup_session";
 	private static final String CSRF_HEADER = "X-CSRF-Token";
 	private final AccountSessions sessions;
@@ -23,7 +24,8 @@ class AccountCredentials {
 		this.settings = settings;
 	}
 
-	UUID activeAccount(HttpServletRequest request, boolean command) {
+	@Override
+	public UUID activeAccount(HttpServletRequest request, boolean command) {
 		Credential credential = credential(request, command);
 		if (command) {
 			var session = sessions.lockActive(credential);

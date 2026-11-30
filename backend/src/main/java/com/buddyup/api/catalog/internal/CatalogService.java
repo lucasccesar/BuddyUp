@@ -3,13 +3,16 @@ package com.buddyup.api.catalog.internal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.buddyup.api.catalog.MatchmakingCatalog;
+
 @Service
-class CatalogService {
+class CatalogService implements MatchmakingCatalog {
     private final CatalogRepository repository;
     private final Clock clock;
     private final EligibilityEvaluator eligibility;
@@ -41,6 +44,20 @@ class CatalogService {
         if (request == null || request.partySize() != null && request.partySize() < 1)
             throw CatalogFailure.invalidEligibility();
         return eligibility.evaluate(modeDetails(modeId), request);
+    }
+
+    @Override
+    public Mode activeMode(UUID gameId, UUID modeId) {
+        var key = repository.mode(modeId);
+        if (key == null || !key.mode().gameId().equals(gameId)) return null;
+
+        return new Mode(key.sourceCatalog(), key.rawGameId(), key.rawId(), key.mode().teamSize(), key.mode().usesRoles(),
+                repository.roles(key).stream()
+                        .collect(Collectors.toMap(CatalogRole::id, role -> new Role(role.maxSlotsPerTeam()))),
+                repository.platforms(key).stream().filter(platform -> platform.availability() != CatalogAvailability.UNAVAILABLE)
+                        .map(CatalogPlatform::id).collect(Collectors.toSet()),
+                repository.ranks(key).stream().map(CatalogRank::id).collect(Collectors.toSet()),
+                repository.servers(key).stream().filter(CatalogServer::available).map(CatalogServer::id).collect(Collectors.toSet()));
     }
 
     private int validLimit(int limit) {

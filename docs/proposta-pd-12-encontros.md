@@ -1,6 +1,6 @@
 # Proposta PD-12: contratos dos quatro fluxos de encontro
 
-**Estado:** decisões de comportamento confirmadas para a [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30); exemplos de contrato aguardam aprovação no card. A API da `main` contém somente o aceite genérico planejado.
+**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). A [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32) implementa a criação, consulta, edição e encerramento de publicações pontuais.
 
 ## Fontes e alcance
 
@@ -57,7 +57,7 @@ Uma conversa encerrada continua visível por 30 min, mas não aceita novas mensa
 
 ## Operações HTTP propostas
 
-Estas operações e seus campos foram adicionados ao OpenAPI da branch da #30 como contrato planejado. A implementação ocorre nas issues de cada fluxo.
+Estas operações e seus campos estão no OpenAPI. A implementação ocorre nas issues de cada fluxo.
 
 | Operação | Finalidade |
 | --- | --- |
@@ -75,6 +75,14 @@ Estas operações e seus campos foram adicionados ao OpenAPI da branch da #30 co
 | `POST /v1/interactions/{id}/accept`, `/decline`, `/cancel`, `/leave`, `/remove`, `/reconfirm` | Decidir, cancelar antes do aceite, sair ou remover depois do aceite, ou reconfirmar conforme ator e estado. O aceite existente no OpenAPI será ampliado, sem renomear a rota. |
 
 `/leave` e `/remove` retornam a interação e a publicação atualizada na mesma resposta; para convite direto sem publicação, o segundo campo é nulo. Assim o cliente sabe se a saída reabriu uma posição e qual é o novo `expiresAt`.
+
+### Publicação pontual no backend
+
+A #32 aplica RF-010 e RF-012 em `SpotPublicationService` e `SpotPublicationRules`. O autor conta para a capacidade de equipe configurada no modo. O máximo por função também vem do catálogo. Os tamanhos aceitos para entrar na fila do jogo são independentes da capacidade durante a formação do grupo.
+
+Na edição, `revision` deve corresponder à versão atual. O servidor preserva os identificadores das posições que mantiveram função e requisitos. Para as demais posições, reaproveita identificadores da mesma função na ordem anterior quando possível. As candidaturas mantêm suas opções escolhidas e são encerradas quando nenhuma dessas opções continua livre e compatível. Se o perfil não informa rank, a candidatura pode permanecer pendente. O encerramento manual fecha as candidaturas pendentes e registra o instante de encerramento da interação.
+
+O site e o app usam os mesmos campos, estados e códigos previstos para o fluxo pontual. A sessão web exige CSRF para mudanças. O app usa o token de sessão nativo.
 
 Comandos inválidos retornam `application/problem+json`. Proposta de códigos estáveis: `PUBLICATION_NOT_FOUND`, `AVAILABILITY_NOT_FOUND`, `INTERACTION_NOT_FOUND` (`404` para recurso inexistente ou invisível); `ACTION_FORBIDDEN` (`403`); `PUBLICATION_LIMIT_REACHED`, `INTERACTION_EXPIRED`, `SLOT_UNAVAILABLE`, `STATE_CONFLICT` (`409`); `INCOMPATIBLE_REQUIREMENTS` (`422`). Uma incompatibilidade comprovada bloqueia o aceite. Dados que o catálogo não consegue verificar geram aviso conforme a [decisão da #22](catalogo-elegibilidade.md), sem afirmar compatibilidade definitiva.
 

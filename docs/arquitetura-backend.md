@@ -26,3 +26,9 @@ O BuddyUp usa um monólito modular Spring Boot. Os módulos são pacotes de prim
 - A migração `V1__create_buddyup_schema.sql` cria o esquema `buddyup` em PostgreSQL vazio. As tabelas de domínio entram nas entregas dos módulos donos. O Hibernate usa `buddyup` como esquema padrão e o Flyway guarda o histórico em `public.flyway_schema_history`. Qualifique tabelas com `buddyup.` ao escrever SQL nas migrações ou consultas nativas.
 - Adicione SQL em `backend/src/main/resources/db/migration/` com o nome `V<número>__<descrição_em_inglês>.sql`. Corrija migrações já aplicadas por meio de uma nova versão. Inclua a migração e os testes no PR da mudança.
 - Rode `./mvnw verify` em `backend/` ou `.\mvnw.cmd verify` no Windows. Com o Docker ativo, o teste inicia a aplicação com um PostgreSQL vazio e temporário, verifica a migração registrada no Flyway e confirma a resposta HTTP de saúde do banco.
+
+### Publicações pontuais
+
+A migração `V7__create_spot_publications.sql` liga publicação a conta e modo do catálogo. As posições preservam os IDs usados pelas candidaturas e guardam os requisitos de cada publicação. Uma posição removida da edição deixa de aparecer na publicação e mantém seu vínculo histórico. Modos referenciados devem permanecer no catálogo para preservar esse histórico.
+
+O PostgreSQL garante uma publicação `OPEN` por autor e jogo com um índice único parcial. Consultas e comandos avaliam `expiresAt` mesmo antes de gravar `EXPIRED`. Ao criar uma nova publicação, o serviço grava a expiração da publicação anterior vencida na mesma transação. A expiração em segundo plano e as renovações pertencem à [#37](https://github.com/lucasccesar/BuddyUp/issues/37). Edição e encerramento bloqueiam a linha da publicação até concluir as alterações nas posições e candidaturas.

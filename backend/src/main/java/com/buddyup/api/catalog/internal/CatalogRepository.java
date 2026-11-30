@@ -84,7 +84,7 @@ class CatalogRepository {
                 """, (rs, row) -> rs.getInt("party_size"), key.sourceCatalog(), key.rawId());
     }
 
-    private List<CatalogPlatform> platforms(ModeKey key) {
+    List<CatalogPlatform> platforms(ModeKey key) {
         return jdbc.query("""
                 select md5(jsonb_build_array('platforms', platform.source_catalog, platform.id)::text)::uuid as id,
                        platform.name, platform.slug, platform.abbreviation,
@@ -108,7 +108,7 @@ class CatalogRepository {
                 key.rawId(), key.sourceCatalog(), key.rawGameId());
     }
 
-    private List<CatalogRank> ranks(ModeKey key) {
+    List<CatalogRank> ranks(ModeKey key) {
         if (key.rankSetId() == null) return List.of();
         return jdbc.query("""
                 select md5(jsonb_build_array('ranks', rank.source_catalog, rank.id)::text)::uuid as id,
@@ -124,7 +124,7 @@ class CatalogRepository {
                         rs.getBigDecimal("min_numeric_rating")), key.sourceCatalog(), key.rankSetId());
     }
 
-    private List<CatalogRole> roles(ModeKey key) {
+    List<CatalogRole> roles(ModeKey key) {
         return jdbc.query("""
                 select md5(jsonb_build_array('game_roles', role.source_catalog, role.id)::text)::uuid as id,
                        role.code, role.name, role.description,
@@ -140,7 +140,7 @@ class CatalogRepository {
                 key.sourceCatalog(), key.rawId());
     }
 
-    private List<CatalogServer> servers(ModeKey key) {
+    List<CatalogServer> servers(ModeKey key) {
         return jdbc.query("""
                 select md5(jsonb_build_array('game_servers', server.source_catalog, server.id)::text)::uuid as id,
                        server.code, server.name, server.region_code, mode_server.is_available

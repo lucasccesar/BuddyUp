@@ -10,16 +10,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.buddyup.api.accounts.MatchmakingProfiles;
 import com.buddyup.api.catalog.CatalogProfileReferences;
 import com.buddyup.api.catalog.CatalogProfileReferences.Game;
 
 @Service
-class PlayerProfileService {
+class PlayerProfileService implements MatchmakingProfiles {
 	private final PlayerProfileRepository profiles;
 	private final CatalogProfileReferences catalog;
 	private final Clock clock;
@@ -59,6 +61,17 @@ class PlayerProfileService {
 		PlayerGameProfileView game = profiles.game(playerId, gameId);
 		if (game == null) throw PlayerProfileFailure.notFound("GAME_PROFILE_NOT_FOUND");
 		return game;
+	}
+
+	@Override
+	public GamePreferences gamePreferences(UUID playerId, UUID gameId, UUID modeId) {
+		var profile = profiles.game(playerId, gameId);
+		if (profile == null) return null;
+		var platforms = profile.platforms().stream().map(PlayerPlatformView::platformId).collect(Collectors.toSet());
+		var ranks = profile.metrics().stream()
+				.filter(metric -> metric.modeId().equals(modeId) && metric.rankId() != null)
+				.map(metric -> new PlatformRank(metric.platformId(), metric.rankId())).distinct().toList();
+		return new GamePreferences(platforms, Set.copyOf(profile.roleIds()), ranks);
 	}
 
 	@Transactional
