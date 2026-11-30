@@ -11,12 +11,14 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.buddyup.api.testing.PostgresTestContainer;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
 class SpotPublicationMigrationTest {
 	@Container
-	static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+	static final PostgreSQLContainer postgres = PostgresTestContainer.create();
 
 	@Test
 	@DisplayName("[migrate] Should Preserve Existing Account And Mode Data - When Upgrading From Version Six")
