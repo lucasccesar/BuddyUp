@@ -36,3 +36,9 @@ A migração `V8__create_staff_roles_and_audit.sql` cria os vínculos de cargo p
 A migração `V7__create_spot_publications.sql` liga publicação a conta e modo do catálogo. As posições preservam os IDs usados pelas candidaturas e guardam os requisitos de cada publicação. Uma posição removida da edição deixa de aparecer na publicação e mantém seu vínculo histórico. Modos referenciados devem permanecer no catálogo para preservar esse histórico.
 
 O PostgreSQL garante uma publicação `OPEN` por autor e jogo com um índice único parcial. Consultas e comandos avaliam `expiresAt` mesmo antes de gravar `EXPIRED`. Ao criar uma nova publicação, o serviço grava a expiração da publicação anterior vencida na mesma transação. A expiração em segundo plano e as renovações pertencem à [#37](https://github.com/lucasccesar/BuddyUp/issues/37). Edição e encerramento bloqueiam a linha da publicação até concluir as alterações nas posições e candidaturas.
+
+### Amizades
+
+A migração `V9__create_friendships.sql` vincula um pedido a duas contas. O PostgreSQL ordena os IDs do par em colunas geradas e aplica um índice único aos estados `PENDING` e `ACCEPTED`. O mesmo par pode criar um novo pedido após recusa, cancelamento ou remoção. As consultas paginadas usam índices por remetente e destinatário, com data e ID como chaves de ordenação.
+
+O módulo `social` usa `ActivePlayers` para bloquear as contas ativas em ordem de ID dentro da transação. Os comandos de transição bloqueiam o pedido depois das contas e verificam o estado antes de gravar, para que aceite, recusa e cancelamento concorrentes não se sobrescrevam. As regras de visibilidade e transição estão no [guia de amizades](amizades.md).
