@@ -42,6 +42,10 @@ final class RegistrationFailure extends RuntimeException {
 		return new RegistrationFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED", 0);
 	}
 
+	static RegistrationFailure accountNotFound() {
+		return new RegistrationFailure(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", 0);
+	}
+
 	static RegistrationFailure forbidden(String code) {
 		return new RegistrationFailure(HttpStatus.FORBIDDEN, code, 0);
 	}

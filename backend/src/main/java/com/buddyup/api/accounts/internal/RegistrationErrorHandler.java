@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice(assignableTypes = { RegistrationController.class, AccountAccessController.class,
-		PlayerProfileController.class })
+		PlayerProfileController.class, StaffRoleController.class })
 class RegistrationErrorHandler {
 	@ExceptionHandler(PlayerProfileFailure.class)
 	ResponseEntity<ProblemDetail> handleProfileFailure(PlayerProfileFailure failure) {

@@ -10,7 +10,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.buddyup.api.accounts.StaffAuthorization;
+import com.buddyup.api.accounts.StaffRole;
 import com.buddyup.api.accounts.internal.AccountSessions.ActiveSession;
+import com.buddyup.api.accounts.internal.AccountSessions.Channel;
 import com.buddyup.api.accounts.internal.AccountSessions.Credential;
 
 @Service
@@ -21,15 +24,17 @@ class AccountRecovery {
 	private final PasswordEncoder passwords;
 	private final Clock clock;
 	private final RegistrationConfiguration.Settings codes;
+	private final StaffAuthorization staff;
 
 	AccountRecovery(JdbcTemplate jdbc, AccountSessions sessions, RegistrationSecrets secrets, PasswordEncoder passwords,
-			Clock clock, RegistrationConfiguration.Settings codes) {
+			Clock clock, RegistrationConfiguration.Settings codes, StaffAuthorization staff) {
 		this.jdbc = jdbc;
 		this.sessions = sessions;
 		this.secrets = secrets;
 		this.passwords = passwords;
 		this.clock = clock;
 		this.codes = codes;
+		this.staff = staff;
 	}
 
 	@Transactional
@@ -73,17 +78,22 @@ class AccountRecovery {
 		revokeChallenges(owner, now, "PASSWORD_RESET");
 		revokeChallenges(owner, now, "EMAIL_CHANGE");
 		revokeChallenges(owner, now, "REAUTH_CHANGE_EMAIL");
+		invalidateRoleProofs(owner, now);
 	}
 
 	@Transactional
-	String createReauthentication(Credential credential, String password) {
+	String createReauthentication(Credential credential, String password, ReauthenticationPurpose purpose) {
 		var session = requireActiveAccount(credential);
+		if (purpose == ReauthenticationPurpose.CHANGE_ROLES) {
+			if (credential.channel() != Channel.WEB) throw RegistrationFailure.forbidden("ROLE_FORBIDDEN");
+			staff.requirePermission(session.accountId(), StaffRole.OWNER);
+		}
 		if (session.passwordHash() == null || !passwords.matches(password, session.passwordHash())) {
 			throw RegistrationFailure.invalidProof();
 		}
 		String proof = secrets.newProof();
 		OffsetDateTime now = OffsetDateTime.now(clock);
-		insertChallenge(UUID.randomUUID(), session.accountId(), session.id(), session.email(), "REAUTH_CHANGE_EMAIL",
+		insertChallenge(UUID.randomUUID(), session.accountId(), session.id(), session.email(), purpose.challengeKind,
 				secrets.proofDigest(proof), now, now.plusMinutes(5));
 		return proof;
 	}
@@ -92,14 +102,7 @@ class AccountRecovery {
 	Delivery requestEmailChange(Credential credential, String proof, String newEmail) {
 		var session = requireActiveAccount(credential);
 		OffsetDateTime now = OffsetDateTime.now(clock);
-		int consumed = proof == null || !proof.matches("[A-Za-z0-9_-]{43}") ? 0 : jdbc.update("""
-				update buddyup.auth_challenge set consumed_at = ?
-				where kind = 'REAUTH_CHANGE_EMAIL' and account_id = ? and session_id = ? and email_normalized = ?
-				  and secret_digest = ? and consumed_at is null and expires_at > ?
-				""", now, session.accountId(), session.id(), session.email(), secrets.proofDigest(proof), now);
-		if (consumed == 0) {
-			throw RegistrationFailure.reauthenticationRequired();
-		}
+		consumeReauthentication(session, ReauthenticationPurpose.CHANGE_EMAIL, proof, now);
 		if (Boolean.TRUE.equals(jdbc.queryForObject(
 				"select exists(select from buddyup.account where email_normalized = ?)", Boolean.class, newEmail))) {
 			throw RegistrationFailure.conflict("ACCOUNT_DATA_CONFLICT");
@@ -140,6 +143,7 @@ class AccountRecovery {
 		jdbc.update("update buddyup.auth_challenge set consumed_at = ? where id = ?", now, id);
 		revokeChallenges(session.accountId(), now, "PASSWORD_RESET");
 		revokeChallenges(session.accountId(), now, "REAUTH_CHANGE_EMAIL");
+		invalidateRoleProofs(session.accountId(), now);
 		jdbc.update("""
 				insert into buddyup.email_change_notice (id, previous_email, new_email, next_attempt_at)
 				values (?, ?, ?, ?)
@@ -150,6 +154,19 @@ class AccountRecovery {
 	void cancelDelivery(UUID id) {
 		jdbc.update("update buddyup.auth_challenge set consumed_at = ? where id = ? and consumed_at is null",
 				OffsetDateTime.now(clock), id);
+	}
+
+	void consumeReauthentication(ActiveSession session, ReauthenticationPurpose purpose, String proof, OffsetDateTime now) {
+		int consumed = proof == null || !proof.matches("[A-Za-z0-9_-]{43}") ? 0 : jdbc.update("""
+				update buddyup.auth_challenge set consumed_at = ?
+				where kind = ? and account_id = ? and session_id = ? and email_normalized = ?
+				  and secret_digest = ? and consumed_at is null and expires_at > ?
+				""", now, purpose.challengeKind, session.accountId(), session.id(), session.email(), secrets.proofDigest(proof), now);
+		if (consumed == 0) throw RegistrationFailure.reauthenticationRequired();
+	}
+
+	void invalidateRoleProofs(UUID accountId, OffsetDateTime now) {
+		revokeChallenges(accountId, now, ReauthenticationPurpose.CHANGE_ROLES.challengeKind);
 	}
 
 	private ActiveSession requireActiveAccount(Credential credential) {
@@ -177,6 +194,16 @@ class AccountRecovery {
 	}
 
 	record Delivery(UUID id, String email, String secret) {}
+
+	enum ReauthenticationPurpose {
+		CHANGE_EMAIL("REAUTH_CHANGE_EMAIL"), CHANGE_ROLES("REAUTH_CHANGE_ROLES");
+
+		private final String challengeKind;
+
+		ReauthenticationPurpose(String challengeKind) {
+			this.challengeKind = challengeKind;
+		}
+	}
 
 	private record EmailChallenge(String email, String digest, int attempts, OffsetDateTime expiresAt) {}
 }
