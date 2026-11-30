@@ -853,10 +853,13 @@ paths:
       tags: [Matchmaking]
       operationId: createPublication
       summary: Publicar vagas pontuais ou recrutamento recorrente
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
         Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo
         em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias.
+        Na publicação pontual, o autor conta na capacidade do modo e os limites
+        por função vêm do catálogo. O backend atual aceita SPOT_GROUP; o tipo
+        RECURRING_RECRUITMENT é planejado e retorna 400 nesta etapa.
       security:
         - webSession: []
           csrfToken: []
@@ -935,6 +938,7 @@ paths:
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
         '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/publications/{publicationId}:
     parameters:
       - $ref: '#/components/parameters/PublicationId'
@@ -942,7 +946,8 @@ paths:
       tags: [Matchmaking]
       operationId: getPublication
       summary: Consultar publicação e posições atualizadas
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: Disponível para publicações pontuais. O prazo é avaliado pelo relógio do servidor.
       security:
         - webSession: []
         - nativeSession: []
@@ -952,16 +957,21 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Publication' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
     patch:
       tags: [Matchmaking]
       operationId: updatePublication
       summary: Editar posições e requisitos de uma publicação
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
-        Preserva candidaturas que ainda têm posição compatível. Encerra as que
-        perderam todas as opções com closeReason REQUIREMENTS_CHANGED.
+        Disponível para publicações pontuais abertas e exige a revisão atual.
+        Preserva candidaturas que ainda têm posição escolhida compatível. Encerra
+        as que perderam todas as opções com closeReason REQUIREMENTS_CHANGED.
+        A edição não altera o vencimento original nem descarta vagas ocupadas.
       security:
         - webSession: []
           csrfToken: []
@@ -983,6 +993,7 @@ paths:
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
         '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/publications/{publicationId}/close:
     parameters:
       - $ref: '#/components/parameters/PublicationId'
@@ -990,7 +1001,8 @@ paths:
       tags: [Matchmaking]
       operationId: closePublication
       summary: Encerrar publicação própria
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
+      description: Disponível para publicações pontuais. Repetir um encerramento manual retorna o mesmo estado.
       security:
         - webSession: []
           csrfToken: []
@@ -1001,10 +1013,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Publication' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/publications/{publicationId}/renew:
     parameters:
       - $ref: '#/components/parameters/PublicationId'
@@ -1885,7 +1899,7 @@ components:
           schema: { $ref: '#/components/schemas/ApiProblem' }
           example: { type: 'about:blank', title: Bad Request, status: 400, code: VALIDATION_FAILED }
     MatchmakingForbidden:
-      description: A sessão não pertence ao autor ou participante autorizado, ou a prova CSRF é inválida.
+      description: A sessão não permite a operação, a origem ou prova CSRF é inválida ou a conta não tem perfil completo.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
@@ -1917,6 +1931,15 @@ components:
                 current: { status: FULL, openSlots: 0, revision: 2 }
             INTERACTION_EXPIRED:
               value: { type: 'about:blank', title: Conflict, status: 409, code: INTERACTION_EXPIRED }
+            PUBLICATION_LIMIT_REACHED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: PUBLICATION_LIMIT_REACHED }
+            STATE_CONFLICT:
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                code: STATE_CONFLICT
+                current: { publicationId: 44444444-4444-4444-8444-444444444444, status: EXPIRED, revision: 2 }
     MatchmakingIncompatible:
       description: Incompatibilidade comprovada pelo catálogo ou pelos requisitos da posição.
       content:
@@ -1932,6 +1955,12 @@ components:
                 status: 422
                 code: INCOMPATIBLE_REQUIREMENTS
                 current: { status: CLOSED, closeReason: REQUIREMENTS_CHANGED }
+    MatchmakingUnexpected:
+      description: Falha interna ao processar a operação.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
   parameters:
     IdentityProvider:
       name: provider
