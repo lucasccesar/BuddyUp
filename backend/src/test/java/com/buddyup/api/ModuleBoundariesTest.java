@@ -15,7 +15,7 @@ class ModuleBoundariesTest {
 
 		assertThat(modules).extracting(module -> module.getIdentifier().toString())
 				.contains("accounts", "catalog", "matchmaking", "chat", "social", "notifications",
-						"recognition", "moderation", "metrics");
+						"recognition", "moderation", "metrics", "tasks");
 		modules.verify();
 	}
 }
