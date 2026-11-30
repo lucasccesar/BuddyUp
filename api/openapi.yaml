@@ -16,6 +16,8 @@ tags:
     description: Perfil público e dados de jogo informados pelo jogador.
   - name: Administration
     description: Permissões da equipe interna.
+  - name: Social
+    description: Pedidos e vínculos de amizade.
 paths:
   /v1/auth/login:
     post:
@@ -1725,6 +1727,194 @@ paths:
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+  /v1/friendships:
+    post:
+      tags: [Social]
+      operationId: createFriendship
+      summary: Solicitar amizade
+      x-buddyup-implementation: implemented
+      description: Cria um pedido pendente para outra conta ativa. Pedidos repetidos ou em sentido inverso recebem um conflito.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFriendship' }
+      responses:
+        '201':
+          description: Pedido criado.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Location:
+              description: Endereço para consultar o pedido criado.
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Friendship' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ProfileNotFound' }
+        '409': { $ref: '#/components/responses/FriendshipAlreadyExists' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+    get:
+      tags: [Social]
+      operationId: listFriendships
+      summary: Listar amizades e pedidos
+      x-buddyup-implementation: implemented
+      description: Lista pedidos pendentes e amizades aceitas de quem está autenticado, em ordem decrescente de criação e ID.
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          description: Quando omitido, inclui pedidos pendentes e amizades aceitas.
+          schema: { type: string, enum: [PENDING, ACCEPTED] }
+      responses:
+        '200':
+          description: Página de vínculos visíveis.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FriendshipPage' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+  /v1/friendships/{friendshipId}:
+    parameters:
+      - $ref: '#/components/parameters/FriendshipId'
+    get:
+      tags: [Social]
+      operationId: getFriendship
+      summary: Consultar pedido ou vínculo de amizade
+      x-buddyup-implementation: implemented
+      description: Somente os participantes podem consultar o vínculo, inclusive depois de uma recusa, cancelamento ou remoção.
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Vínculo visível à conta autenticada.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Friendship' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/FriendshipNotFound' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+    delete:
+      tags: [Social]
+      operationId: removeFriendship
+      summary: Remover amizade
+      x-buddyup-implementation: implemented
+      description: Qualquer participante pode remover o vínculo aceito. Repetir a remoção retorna 204. A operação não envia aviso.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '204':
+          description: Amizade removida.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/FriendshipForbidden' }
+        '404': { $ref: '#/components/responses/FriendshipNotFound' }
+        '409': { $ref: '#/components/responses/FriendshipStateConflict' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+  /v1/friendships/{friendshipId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/FriendshipId'
+    post:
+      tags: [Social]
+      operationId: acceptFriendship
+      summary: Aceitar pedido de amizade
+      x-buddyup-implementation: implemented
+      description: A pessoa que recebeu o pedido pendente pode aceitá-lo. A amizade passa a valer para os dois participantes.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Amizade aceita.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Friendship' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/FriendshipForbidden' }
+        '404': { $ref: '#/components/responses/FriendshipAcceptNotFound' }
+        '409': { $ref: '#/components/responses/FriendshipStateConflict' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+  /v1/friendships/{friendshipId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/FriendshipId'
+    post:
+      tags: [Social]
+      operationId: declineFriendship
+      summary: Recusar pedido de amizade
+      x-buddyup-implementation: implemented
+      description: A pessoa que recebeu o pedido pendente pode recusá-lo.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Pedido recusado.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Friendship' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/FriendshipForbidden' }
+        '404': { $ref: '#/components/responses/FriendshipNotFound' }
+        '409': { $ref: '#/components/responses/FriendshipStateConflict' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+  /v1/friendships/{friendshipId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/FriendshipId'
+    post:
+      tags: [Social]
+      operationId: cancelFriendship
+      summary: Cancelar pedido de amizade
+      x-buddyup-implementation: implemented
+      description: A pessoa que enviou o pedido pode cancelá-lo enquanto estiver pendente.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Pedido cancelado.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Friendship' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/FriendshipForbidden' }
+        '404': { $ref: '#/components/responses/FriendshipNotFound' }
+        '409': { $ref: '#/components/responses/FriendshipStateConflict' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
 components:
   securitySchemes:
     webSession:
@@ -1989,6 +2179,60 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
           example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
+    FriendshipValidationFailed:
+      description: Corpo, ID, estado de filtro ou paginação inválidos, ou pedido para a própria conta.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Bad Request, status: 400, code: VALIDATION_FAILED }
+    FriendshipForbidden:
+      description: Ação indisponível para este participante, perfil inicial pendente ou origem e CSRF inválidos.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            FRIENDSHIP_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: FRIENDSHIP_FORBIDDEN }
+            PROFILE_REQUIRED:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: PROFILE_REQUIRED }
+            ORIGIN_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+            CSRF_INVALID:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
+    FriendshipNotFound:
+      description: Vínculo inexistente ou invisível à conta autenticada.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: FRIENDSHIP_NOT_FOUND }
+    FriendshipAcceptNotFound:
+      description: Vínculo inexistente ou invisível, ou conta que enviou o pedido indisponível.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            FRIENDSHIP_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: FRIENDSHIP_NOT_FOUND }
+            PROFILE_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: PROFILE_NOT_FOUND }
+    FriendshipAlreadyExists:
+      description: As duas contas já têm um pedido pendente ou uma amizade aceita.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Conflict, status: 409, code: FRIENDSHIP_ALREADY_EXISTS }
+    FriendshipStateConflict:
+      description: O estado atual do vínculo não permite essa ação.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Conflict, status: 409, code: FRIENDSHIP_STATE_CONFLICT }
+    FriendshipUnexpected:
+      description: Falha interna ao processar a operação.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
   parameters:
     IdentityProvider:
       name: provider
@@ -2035,7 +2279,40 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    FriendshipId:
+      name: friendshipId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   schemas:
+    FriendshipStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED, CANCELLED, REMOVED]
+    CreateFriendship:
+      type: object
+      required: [recipientId]
+      properties:
+        recipientId: { type: string, format: uuid }
+    Friendship:
+      type: object
+      required: [id, requesterId, recipientId, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        requesterId: { type: string, format: uuid }
+        recipientId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/FriendshipStatus' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FriendshipPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Friendship' }
+        nextCursor:
+          type: [string, 'null']
+          description: Cursor da próxima página, ou nulo se esta for a última.
     LoginIntent:
       type: object
       required: [client]

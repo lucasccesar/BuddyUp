@@ -842,10 +842,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/friendships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar amizades e pedidos
+         * @description Lista pedidos pendentes e amizades aceitas de quem está autenticado, em ordem decrescente de criação e ID.
+         */
+        get: operations["listFriendships"];
+        put?: never;
+        /**
+         * Solicitar amizade
+         * @description Cria um pedido pendente para outra conta ativa. Pedidos repetidos ou em sentido inverso recebem um conflito.
+         */
+        post: operations["createFriendship"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/friendships/{friendshipId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar pedido ou vínculo de amizade
+         * @description Somente os participantes podem consultar o vínculo, inclusive depois de uma recusa, cancelamento ou remoção.
+         */
+        get: operations["getFriendship"];
+        put?: never;
+        post?: never;
+        /**
+         * Remover amizade
+         * @description Qualquer participante pode remover o vínculo aceito. Repetir a remoção retorna 204. A operação não envia aviso.
+         */
+        delete: operations["removeFriendship"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/friendships/{friendshipId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Aceitar pedido de amizade
+         * @description A pessoa que recebeu o pedido pendente pode aceitá-lo. A amizade passa a valer para os dois participantes.
+         */
+        post: operations["acceptFriendship"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/friendships/{friendshipId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recusar pedido de amizade
+         * @description A pessoa que recebeu o pedido pendente pode recusá-lo.
+         */
+        post: operations["declineFriendship"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/friendships/{friendshipId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancelar pedido de amizade
+         * @description A pessoa que enviou o pedido pode cancelá-lo enquanto estiver pendente.
+         */
+        post: operations["cancelFriendship"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        FriendshipStatus: "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "REMOVED";
+        CreateFriendship: {
+            /** Format: uuid */
+            recipientId: string;
+        };
+        Friendship: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            requesterId: string;
+            /** Format: uuid */
+            recipientId: string;
+            status: components["schemas"]["FriendshipStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        FriendshipPage: {
+            items: components["schemas"]["Friendship"][];
+            /** @description Cursor da próxima página, ou nulo se esta for a última. */
+            nextCursor: string | null;
+        };
         LoginIntent: {
             /** @enum {string} */
             client: "WEB" | "MOBILE";
@@ -1693,6 +1833,109 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
+        /** @description Corpo, ID, estado de filtro ou paginação inválidos, ou pedido para a própria conta. */
+        FriendshipValidationFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "VALIDATION_FAILED"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Ação indisponível para este participante, perfil inicial pendente ou origem e CSRF inválidos. */
+        FriendshipForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Vínculo inexistente ou invisível à conta autenticada. */
+        FriendshipNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "FRIENDSHIP_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Vínculo inexistente ou invisível, ou conta que enviou o pedido indisponível. */
+        FriendshipAcceptNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description As duas contas já têm um pedido pendente ou uma amizade aceita. */
+        FriendshipAlreadyExists: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Conflict",
+                 *       "status": 409,
+                 *       "code": "FRIENDSHIP_ALREADY_EXISTS"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description O estado atual do vínculo não permite essa ação. */
+        FriendshipStateConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Conflict",
+                 *       "status": 409,
+                 *       "code": "FRIENDSHIP_STATE_CONFLICT"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Falha interna ao processar a operação. */
+        FriendshipUnexpected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Internal Server Error",
+                 *       "status": 500,
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
     };
     parameters: {
         IdentityProvider: "google" | "apple";
@@ -1704,6 +1947,7 @@ export interface components {
         PublicationId: string;
         AvailabilityId: string;
         InteractionId: string;
+        FriendshipId: string;
     };
     requestBodies: never;
     headers: {
@@ -3356,6 +3600,212 @@ export interface operations {
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+        };
+    };
+    listFriendships: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                /** @description Quando omitido, inclui pedidos pendentes e amizades aceitas. */
+                status?: "PENDING" | "ACCEPTED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de vínculos visíveis. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendshipPage"];
+                };
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    createFriendship: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFriendship"];
+            };
+        };
+        responses: {
+            /** @description Pedido criado. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description Endereço para consultar o pedido criado. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Friendship"];
+                };
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ProfileNotFound"];
+            409: components["responses"]["FriendshipAlreadyExists"];
+            500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    getFriendship: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vínculo visível à conta autenticada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Friendship"];
+                };
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["FriendshipNotFound"];
+            500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    removeFriendship: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Amizade removida. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["FriendshipForbidden"];
+            404: components["responses"]["FriendshipNotFound"];
+            409: components["responses"]["FriendshipStateConflict"];
+            500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    acceptFriendship: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Amizade aceita. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Friendship"];
+                };
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["FriendshipForbidden"];
+            404: components["responses"]["FriendshipAcceptNotFound"];
+            409: components["responses"]["FriendshipStateConflict"];
+            500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    declineFriendship: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pedido recusado. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Friendship"];
+                };
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["FriendshipForbidden"];
+            404: components["responses"]["FriendshipNotFound"];
+            409: components["responses"]["FriendshipStateConflict"];
+            500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    cancelFriendship: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: components["parameters"]["FriendshipId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pedido cancelado. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Friendship"];
+                };
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["FriendshipForbidden"];
+            404: components["responses"]["FriendshipNotFound"];
+            409: components["responses"]["FriendshipStateConflict"];
+            500: components["responses"]["FriendshipUnexpected"];
         };
     };
 }
