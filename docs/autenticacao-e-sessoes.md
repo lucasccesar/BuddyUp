@@ -40,6 +40,12 @@ A opção vale por login e dispositivo. Sair, redefinir a senha e sofrer suspens
 
 **Catálogo** gerencia o catálogo. **Moderação** trata denúncias e medidas autorizadas. Os dois cargos podem ser acumulados. **Dono** tem as funções internas e pode gerenciar acessos. A alteração de cargos exige nova confirmação de acesso e registra autor, data e motivo. Um cargo enviado pelo cliente nunca concede autoridade ao ator.
 
+A [#61](https://github.com/lucasccesar/BuddyUp/issues/61) aplica RF-031 em `StaffRoleService` e `StaffRoleRepository`. Para alterar acessos, um Dono usa a sessão web com origem e CSRF válidos, confirma a senha atual com a finalidade `CHANGE_ROLES` e envia a prova ao substituir os cargos da conta. A prova vale uma vez por cinco minutos e permanece vinculada à sessão e à finalidade. Enviar `roles: []` revoga todos os cargos. O serviço registra autor, conta de destino, instante, motivo e cargos antes e depois na mesma transação.
+
+O backend consulta a permissão persistida e invalida provas de alteração de cargos após uma mudança. Login e consulta da sessão retornam os cargos explícitos no campo `roles`. Dono também tem as permissões de Catálogo e Moderação no servidor. O site usa esse campo para apresentar o painel. As versões mobile instaladas recebem os mesmos campos e valores de enum de sessão.
+
+Para provisionar o primeiro Dono, um administrador do PostgreSQL identifica o UUID de uma conta ativa com e-mail verificado e senha configurada, grava `OWNER` em `buddyup.account_staff_role` e registra o responsável e o motivo no registro operacional. A migração cria as tabelas com todos os cargos inicialmente vazios.
+
 ## Validação de ameaças
 
 | Cenário | Resultado esperado | Verificação |
@@ -47,6 +53,6 @@ A opção vale por login e dispositivo. Sair, redefinir a senha e sofrer suspens
 | Sessão anterior após redefinição de senha ou suspensão | Operações protegidas falham com `401 SESSION_REVOKED`, e conexões afetadas são encerradas. | A redefinição da senha é coberta por teste HTTP com sessão persistida no PostgreSQL. Suspensão e conexões em tempo real são verificadas nas respectivas entregas. |
 | Identidade Google ou Apple vinculada a outra conta | `409 IDENTITY_ALREADY_LINKED` sem mudar a propriedade do vínculo. | Resposta testada no mock. Verificar concorrência e integridade do vínculo na implementação. |
 | Google com e-mail externo coincidente | `409 ACCOUNT_PROOF_REQUIRED` sem nova sessão, seguido de confirmação na conta já existente. | Resposta testada no mock. Verificar a validação do provedor e ausência de efeitos na implementação. |
-| Pessoa sem cargo Dono tenta alterar cargos | `403 ROLE_FORBIDDEN` sem mudança no acesso. | Resposta testada no mock. Validar permissões persistidas e auditoria na implementação do painel. |
+| Pessoa sem cargo Dono tenta alterar cargos | `403 ROLE_FORBIDDEN` sem mudança no acesso. | Teste HTTP com PostgreSQL verifica a autorização, os cargos persistidos e a auditoria. |
 | Solicitação via cookie sem prova de origem ou de CSRF | Comando recusado e dados preservados. | Conferir os dois requisitos no OpenAPI e executar teste de integração quando o filtro existir. |
 | Prova de provedor, reautenticação ou recuperação expirada ou reapresentada | Prova recusada sem sessão, vínculo ou alteração adicional. | Validar consumo de uso único e concorrência na implementação de cada fluxo. |

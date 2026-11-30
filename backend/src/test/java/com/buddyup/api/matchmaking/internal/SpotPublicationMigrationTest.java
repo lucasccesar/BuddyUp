@@ -39,7 +39,7 @@ class SpotPublicationMigrationTest {
 				    (source_catalog, id, game_id, name, code, uses_roles, is_ranked, is_active)
 				values ('spot-migration', ?, ?, 'Existing Mode', 'default', false, false, true)
 				""", mode, game);
-		assertThat(Flyway.configure().dataSource(dataSource).defaultSchema("public").load().migrate().migrationsExecuted)
+		assertThat(Flyway.configure().dataSource(dataSource).defaultSchema("public").target("7").load().migrate().migrationsExecuted)
 				.isEqualTo(1);
 		assertThat(jdbc.update("""
 				insert into buddyup.spot_publication

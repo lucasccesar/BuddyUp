@@ -27,6 +27,10 @@ O BuddyUp usa um monólito modular Spring Boot. Os módulos são pacotes de prim
 - Adicione SQL em `backend/src/main/resources/db/migration/` com o nome `V<número>__<descrição_em_inglês>.sql`. Corrija migrações já aplicadas por meio de uma nova versão. Inclua a migração e os testes no PR da mudança.
 - Rode `./mvnw verify` em `backend/` ou `.\mvnw.cmd verify` no Windows. Com o Docker ativo, o teste inicia a aplicação com um PostgreSQL vazio e temporário, verifica a migração registrada no Flyway e confirma a resposta HTTP de saúde do banco.
 
+### Cargos internos
+
+A migração `V8__create_staff_roles_and_audit.sql` cria os vínculos de cargo por conta e a auditoria de mudanças. `StaffAuthorization` verifica a permissão da conta autenticada no servidor. A alteração bloqueia as contas do autor e do destino na ordem dos UUIDs antes de revalidar a sessão, consumir a prova e gravar cargos e auditoria. A chave primária de `account_staff_role` dá suporte à consulta dos cargos da sessão.
+
 ### Publicações pontuais
 
 A migração `V7__create_spot_publications.sql` liga publicação a conta e modo do catálogo. As posições preservam os IDs usados pelas candidaturas e guardam os requisitos de cada publicação. Uma posição removida da edição deixa de aparecer na publicação e mantém seu vínculo histórico. Modos referenciados devem permanecer no catálogo para preservar esse histórico.

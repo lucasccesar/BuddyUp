@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.buddyup.api.accounts.internal.AccountSessions.Channel;
+import com.buddyup.api.accounts.internal.AccountRecovery.ReauthenticationPurpose;
 import com.buddyup.api.accounts.internal.AccountSessions.SessionContext;
 import com.buddyup.api.accounts.internal.RegistrationController.EmailChallengeResponse;
 import com.buddyup.api.accounts.internal.RegistrationController.EmailConfirmation;
@@ -92,12 +93,16 @@ class AccountAccessController {
 	ResponseEntity<ReauthenticationResponse> createReauthentication(
 			@Valid @RequestBody ReauthenticationRequest body, HttpServletRequest request) {
 		var credential = credentials.credential(request, true);
-		if (!"CHANGE_EMAIL".equals(body.purpose()) || body.password() == null || body.password().isBlank()
-				|| body.providerProof() != null) {
+		if (body.password() == null || body.password().isBlank() || body.providerProof() != null) {
 			throw RegistrationFailure.reauthenticationRequired();
 		}
+		var purpose = switch (body.purpose()) {
+			case "CHANGE_EMAIL" -> ReauthenticationPurpose.CHANGE_EMAIL;
+			case "CHANGE_ROLES" -> ReauthenticationPurpose.CHANGE_ROLES;
+			default -> throw RegistrationFailure.reauthenticationRequired();
+		};
 		limits.check("reauthentication", request.getRemoteAddr(), credential.token(), 120, 20);
-		String proof = recovery.createReauthentication(credential, body.password());
+		String proof = recovery.createReauthentication(credential, body.password(), purpose);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ReauthenticationResponse(proof));
 	}
 

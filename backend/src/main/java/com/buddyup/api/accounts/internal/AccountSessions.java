@@ -19,13 +19,16 @@ class AccountSessions {
 	private final RegistrationSecrets secrets;
 	private final PasswordEncoder passwords;
 	private final Clock clock;
+	private final StaffRoleRepository staffRoles;
 	private final String fallbackHash;
 
-	AccountSessions(JdbcTemplate jdbc, RegistrationSecrets secrets, PasswordEncoder passwords, Clock clock) {
+	AccountSessions(JdbcTemplate jdbc, RegistrationSecrets secrets, PasswordEncoder passwords, Clock clock,
+			StaffRoleRepository staffRoles) {
 		this.jdbc = jdbc;
 		this.secrets = secrets;
 		this.passwords = passwords;
 		this.clock = clock;
+		this.staffRoles = staffRoles;
 		this.fallbackHash = passwords.encode(secrets.newProof());
 	}
 
@@ -48,7 +51,7 @@ class AccountSessions {
 				values (?, ?, ?, ?, ?, ?, ?)
 				""", UUID.randomUUID(), account.id(), secrets.proofDigest(token), channel.name(), rememberMe,
 				account.epoch(), OffsetDateTime.now(clock));
-		return new Login(token, new SessionContext(account.id(), "ACTIVE", rememberMe, List.of(),
+		return new Login(token, new SessionContext(account.id(), "ACTIVE", rememberMe, staffRoles.roles(account.id()),
 				channel == Channel.WEB ? csrf(token) : null));
 	}
 
@@ -56,7 +59,7 @@ class AccountSessions {
 	SessionContext current(Credential credential) {
 		var session = require(credential);
 		recordActivity(session.id());
-		return new SessionContext(session.accountId(), session.stage(), session.rememberMe(), List.of(),
+		return new SessionContext(session.accountId(), session.stage(), session.rememberMe(), session.roles(),
 				credential.channel() == Channel.WEB ? csrf(credential.token()) : null);
 	}
 
@@ -68,8 +71,13 @@ class AccountSessions {
 	}
 
 	ActiveSession lockActive(Credential credential) {
+		return lockActive(credential, null);
+	}
+
+	ActiveSession lockActive(Credential credential, UUID otherAccount) {
 		var session = require(credential);
-		jdbc.query("select id from buddyup.account where id = ? for update", row -> { }, session.accountId());
+		jdbc.query("select id from buddyup.account where id in (?, ?) order by id for update", row -> { },
+				session.accountId(), otherAccount == null ? session.accountId() : otherAccount);
 		var locked = require(credential);
 		recordActivity(locked.id());
 		return locked;
@@ -89,13 +97,16 @@ class AccountSessions {
 				select s.id, s.account_id, s.remember_me, a.state, a.email_normalized, a.password_hash,
 				    s.revoked_at is not null or s.session_epoch <> a.session_epoch
 				        or a.state not in ('ACTIVE', 'PROFILE_REQUIRED') as revoked,
-				    not s.remember_me and s.last_seen_at <= ? as expired
+				    not s.remember_me and s.last_seen_at <= ? as expired,
+				    array(select role from buddyup.account_staff_role
+				        where account_id = a.id and a.state = 'ACTIVE' order by role) as roles
 				from buddyup.account_session s join buddyup.account a on a.id = s.account_id
 				where s.token_digest = ? and s.channel = ?
 				""", (row, index) -> new ActiveSession(row.getObject("id", UUID.class),
 				row.getObject("account_id", UUID.class), row.getBoolean("remember_me"), row.getString("state"),
 				row.getString("email_normalized"), row.getString("password_hash"), row.getBoolean("revoked"),
-				row.getBoolean("expired")), OffsetDateTime.now(clock).minusHours(24), secrets.proofDigest(credential.token()),
+				row.getBoolean("expired"), List.of((String[]) row.getArray("roles").getArray())),
+				OffsetDateTime.now(clock).minusHours(24), secrets.proofDigest(credential.token()),
 				credential.channel().name()).stream().findFirst().orElseThrow(RegistrationFailure::sessionRequired);
 		if (session.revoked()) {
 			throw RegistrationFailure.sessionRevoked();
@@ -124,7 +135,7 @@ class AccountSessions {
 	record Credential(String token, Channel channel) {}
 
 	record ActiveSession(UUID id, UUID accountId, boolean rememberMe, String stage, String email,
-			String passwordHash, boolean revoked, boolean expired) {}
+			String passwordHash, boolean revoked, boolean expired, List<String> roles) {}
 
 	record SessionContext(UUID accountId, String accountStage, boolean rememberMe, List<String> roles,
 			@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)

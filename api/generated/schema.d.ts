@@ -53,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Confirmar novamente o acesso para uma ação sensível
-         * @description A API já aceita senha atual para CHANGE_EMAIL. As outras finalidades e a confirmação por provedor ainda são planejadas.
+         * @description Aceita senha atual para CHANGE_EMAIL e, em sessão web de um Dono, para CHANGE_ROLES. As outras finalidades e a confirmação por provedor permanecem planejadas.
          */
         post: operations["createReauthentication"];
         delete?: never;
@@ -328,7 +328,7 @@ export interface paths {
         get?: never;
         /**
          * Atualizar os cargos internos de uma conta
-         * @description Operação do painel web reservada ao Dono. Registra autor, data e motivo.
+         * @description Operação do painel web reservada ao Dono. Substitui o conjunto de cargos da conta ativa. Exige prova de uso único para CHANGE_ROLES, vinculada à sessão atual e válida por cinco minutos. Registra autor, instante, motivo e cargos anteriores e novos. Uma lista vazia revoga todos os cargos.
          */
         put: operations["replaceAccountRoles"];
         post?: never;
@@ -1460,7 +1460,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
-        /** @description Origem ou CSRF recusado, ou confirmação de acesso necessária. */
+        /** @description Origem ou CSRF recusado, permissão insuficiente ou confirmação de acesso necessária. */
         AccountRequestForbidden: {
             headers: {
                 [name: string]: unknown;
@@ -2269,20 +2269,71 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cargos atualizados e alteração registrada em auditoria. */
+            /** @description Cargos atualizados e operação registrada em auditoria. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Identificador, cargos, motivo ou prova informados em formato inválido. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "code": "VALIDATION_FAILED"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
             401: components["responses"]["SessionUnauthorized"];
-            /** @description O ator não é Dono ou precisa confirmar novamente o acesso. */
+            /** @description O ator não tem permissão, a origem ou CSRF é inválido, ou é preciso confirmar novamente o acesso. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            /** @description Conta ativa de destino não encontrada. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Not Found",
+                     *       "status": 404,
+                     *       "code": "ACCOUNT_NOT_FOUND"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            /** @description Falha interna ao atualizar os cargos. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Internal Server Error",
+                     *       "status": 500,
+                     *       "code": "INTERNAL_ERROR"
+                     *     }
+                     */
                     "application/problem+json": components["schemas"]["ApiProblem"];
                 };
             };

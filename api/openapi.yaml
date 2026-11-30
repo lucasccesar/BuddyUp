@@ -90,7 +90,9 @@ paths:
       tags: [Accounts]
       operationId: createReauthentication
       summary: Confirmar novamente o acesso para uma ação sensível
-      description: A API já aceita senha atual para CHANGE_EMAIL. As outras finalidades e a confirmação por provedor ainda são planejadas.
+      description: >-
+        Aceita senha atual para CHANGE_EMAIL e, em sessão web de um Dono, para CHANGE_ROLES.
+        As outras finalidades e a confirmação por provedor permanecem planejadas.
       security:
         - webSession: []
           csrfToken: []
@@ -540,8 +542,10 @@ paths:
       tags: [Administration]
       operationId: replaceAccountRoles
       summary: Atualizar os cargos internos de uma conta
-      description: Operação do painel web reservada ao Dono. Registra autor, data e motivo.
-      x-buddyup-implementation: planned
+      description: >-
+        Operação do painel web reservada ao Dono. Substitui o conjunto de cargos da conta ativa.
+        Exige prova de uso único para CHANGE_ROLES, vinculada à sessão atual e válida por cinco minutos.
+        Registra autor, instante, motivo e cargos anteriores e novos. Uma lista vazia revoga todos os cargos.
       security:
         - webSession: []
           csrfToken: []
@@ -558,11 +562,17 @@ paths:
               $ref: '#/components/schemas/RoleChangeRequest'
       responses:
         '204':
-          description: Cargos atualizados e alteração registrada em auditoria.
+          description: Cargos atualizados e operação registrada em auditoria.
+        '400':
+          description: Identificador, cargos, motivo ou prova informados em formato inválido.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              example: { type: 'about:blank', title: Bad Request, status: 400, code: VALIDATION_FAILED }
         '401':
           $ref: '#/components/responses/SessionUnauthorized'
         '403':
-          description: O ator não é Dono ou precisa confirmar novamente o acesso.
+          description: O ator não tem permissão, a origem ou CSRF é inválido, ou é preciso confirmar novamente o acesso.
           content:
             application/problem+json:
               schema:
@@ -572,6 +582,22 @@ paths:
                   value: { type: 'about:blank', title: Forbidden, status: 403, code: ROLE_FORBIDDEN }
                 REAUTHENTICATION_REQUIRED:
                   value: { type: 'about:blank', title: Forbidden, status: 403, code: REAUTHENTICATION_REQUIRED }
+                CSRF_INVALID:
+                  value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
+                ORIGIN_FORBIDDEN:
+                  value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+        '404':
+          description: Conta ativa de destino não encontrada.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              example: { type: 'about:blank', title: Not Found, status: 404, code: ACCOUNT_NOT_FOUND }
+        '500':
+          description: Falha interna ao atualizar os cargos.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
   /v1/games:
     get:
       tags: [Catalog]
@@ -1814,7 +1840,7 @@ components:
             $ref: '#/components/schemas/ApiProblem'
           example: { type: 'about:blank', title: Forbidden, status: 403, code: REAUTHENTICATION_REQUIRED }
     AccountRequestForbidden:
-      description: Origem ou CSRF recusado, ou confirmação de acesso necessária.
+      description: Origem ou CSRF recusado, permissão insuficiente ou confirmação de acesso necessária.
       content:
         application/problem+json:
           schema:
@@ -1826,6 +1852,8 @@ components:
               value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
             REAUTHENTICATION_REQUIRED:
               value: { type: 'about:blank', title: Forbidden, status: 403, code: REAUTHENTICATION_REQUIRED }
+            ROLE_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ROLE_FORBIDDEN }
     AccountAccessUnavailable:
       description: Configuração ou serviço de acesso temporariamente indisponível.
       content:
