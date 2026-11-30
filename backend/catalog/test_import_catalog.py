@@ -46,7 +46,11 @@ class CatalogImportTest(unittest.TestCase):
         with self.connection.transaction():
             self.connection.execute("drop schema if exists buddyup cascade")
             migrations = Path(__file__).parents[1] / "src/main/resources/db/migration"
-            for migration in sorted(migrations.glob("V*.sql")):
+            ordered_migrations = sorted(
+                migrations.glob("V*.sql"),
+                key=lambda path: int(path.stem.removeprefix("V").split("__", 1)[0]),
+            )
+            for migration in ordered_migrations:
                 self.connection.execute(migration.read_text(encoding="utf-8"))
 
     def make_workbook(self, mode_game=GAME, name="Active game", player_rows=False, formula=False):
