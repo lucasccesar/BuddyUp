@@ -20,13 +20,16 @@ import com.buddyup.api.accounts.ActiveAccountSession;
 
 @RestController
 @RequestMapping("/v1/publications")
-class SpotPublicationController {
+class PublicationController {
 	private final ActiveAccountSession sessions;
-	private final SpotPublicationService publications;
+	private final PublicationService publications;
+	private final RecruitmentApplicationService applications;
 
-	SpotPublicationController(ActiveAccountSession sessions, SpotPublicationService publications) {
+	PublicationController(ActiveAccountSession sessions, PublicationService publications,
+			RecruitmentApplicationService applications) {
 		this.sessions = sessions;
 		this.publications = publications;
+		this.applications = applications;
 	}
 
 	@PostMapping
@@ -54,5 +57,19 @@ class SpotPublicationController {
 	ResponseEntity<PublicationView> closePublication(@PathVariable UUID publicationId, HttpServletRequest request) {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
 				.body(publications.closePublication(publicationId, sessions.activeAccount(request, true)));
+	}
+
+	@PostMapping("/{publicationId}/reopen")
+	ResponseEntity<PublicationView> reopenRecruitmentPublication(@PathVariable UUID publicationId, HttpServletRequest request) {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(publications.reopenRecruitmentPublication(publicationId, sessions.activeAccount(request, true)));
+	}
+
+	@PostMapping("/{publicationId}/applications")
+	ResponseEntity<InteractionView> applyToPublication(@PathVariable UUID publicationId,
+			@Valid @RequestBody ApplicationRequest body, HttpServletRequest request) {
+		var application = applications.applyToPublication(sessions.activeAccount(request, true), publicationId, body);
+		return ResponseEntity.created(URI.create("/v1/interactions/" + application.id()))
+				.cacheControl(CacheControl.noStore()).body(application);
 	}
 }

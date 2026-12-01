@@ -8,57 +8,65 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.accounts.MatchmakingProfiles;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 
 @Service
-class SpotPublicationService {
-	private static final int LIFETIME_MINUTES = 20;
-	private final SpotPublicationRepository repository;
+class PublicationService {
+	private static final int SPOT_LIFETIME_MINUTES = 20;
+	private static final int RECRUITMENT_LIFETIME_DAYS = 7;
+	private final PublicationRepository repository;
 	private final SpotInvitationRepository invitations;
-	private final SpotPublicationRules rules;
+	private final PublicationRules rules;
 	private final MatchmakingCatalog catalog;
 	private final MatchmakingProfiles profiles;
+	private final ActivePlayers accounts;
 	private final Clock clock;
 
-	SpotPublicationService(SpotPublicationRepository repository, SpotInvitationRepository invitations,
-			SpotPublicationRules rules, MatchmakingCatalog catalog, MatchmakingProfiles profiles, Clock clock) {
+	PublicationService(PublicationRepository repository, SpotInvitationRepository invitations, PublicationRules rules,
+			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, Clock clock) {
 		this.repository = repository;
 		this.invitations = invitations;
 		this.rules = rules;
 		this.catalog = catalog;
 		this.profiles = profiles;
+		this.accounts = accounts;
 		this.clock = clock;
 	}
 
 	@Transactional
 	PublicationView createPublication(UUID ownerId, CreatePublication request) {
-		if (request.kind() != PublicationKind.SPOT_GROUP) throw PublicationFailure.invalid();
+		var kind = request.kind();
+		if (kind == PublicationKind.RECURRING_RECRUITMENT) lockActiveOwner(ownerId);
 		var mode = activeMode(request.gameId(), request.modeId());
-		var positions = rules.validate(mode, request.positions()).stream()
+		var positions = rules.validate(kind, mode, request.positions()).stream()
 				.map(input -> new PublicationPositionRow(UUID.randomUUID(), input.roleId(), input.quantity(), 0,
 						input.requirements())).toList();
 		var id = UUID.randomUUID();
 		var now = now();
-		repository.expirePrevious(ownerId, mode, now);
-		if (!repository.insert(id, ownerId, mode, now, now.plusMinutes(LIFETIME_MINUTES))) {
+		var expiresAt = kind == PublicationKind.SPOT_GROUP ? now.plusMinutes(SPOT_LIFETIME_MINUTES)
+				: now.plusDays(RECRUITMENT_LIFETIME_DAYS);
+		repository.expirePrevious(kind, ownerId, mode, now);
+		if (!repository.insert(kind, id, ownerId, mode, now, expiresAt)) {
 			throw new PublicationFailure(HttpStatus.CONFLICT, "PUBLICATION_LIMIT_REACHED");
 		}
-		savePositions(id, positions);
-		return PublicationView.from(repository.find(id, false), positions);
+		savePositions(kind, id, positions);
+		return PublicationView.from(repository.find(kind, id, false), positions);
 	}
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 	PublicationView getPublication(UUID id) {
 		var publication = find(id, false).effectiveAt(now());
-		return PublicationView.from(publication, repository.positions(id));
+		return PublicationView.from(publication, repository.positions(publication));
 	}
 
 	@Transactional
@@ -70,14 +78,15 @@ class SpotPublicationService {
 			throw PublicationFailure.conflict(publication);
 		}
 		var mode = activeMode(publication.gameId(), publication.modeId());
-		var incoming = rules.validate(mode, request.positions());
-		var unmatched = new ArrayList<>(repository.positions(id));
+		var kind = publication.kind();
+		var incoming = rules.validate(kind, mode, request.positions());
+		var unmatched = new ArrayList<>(repository.positions(publication));
 		var positions = replacePositions(publication, unmatched, incoming);
-		for (var retired : unmatched) repository.retirePosition(retired.id());
-		savePositions(id, positions);
+		for (var retired : unmatched) repository.retirePosition(kind, retired.id());
+		savePositions(kind, id, positions);
 		closeIncompatibleApplications(publication, mode, positions, now);
-		repository.revise(id);
-		return PublicationView.from(repository.find(id, false), positions);
+		repository.revise(publication);
+		return PublicationView.from(repository.find(kind, id, false), positions);
 	}
 
 	@Transactional
@@ -86,23 +95,47 @@ class SpotPublicationService {
 		var now = now();
 		var publication = locked.effectiveAt(now);
 		if (publication.status() == PublicationStatus.OPEN || publication.status() == PublicationStatus.FULL) {
-			repository.close(id);
-			repository.closePendingApplications(id, now);
-			invitations.closeForPublication(id, now);
-			publication = repository.find(id, false);
+			repository.close(publication);
+			repository.closePendingApplications(publication, now);
+			if (publication.kind() == PublicationKind.SPOT_GROUP) invitations.closeForPublication(id, now);
+			publication = repository.find(publication.kind(), id, false);
 		} else if (!"AUTHOR_CLOSED".equals(publication.closeReason())) {
 			throw PublicationFailure.conflict(publication);
 		}
-		return PublicationView.from(publication, repository.positions(id));
+		return PublicationView.from(publication, repository.positions(publication));
+	}
+
+	@Transactional
+	PublicationView reopenRecruitmentPublication(UUID id, UUID actorId) {
+		lockActiveOwner(actorId);
+		var locked = lockOwned(id, actorId);
+		var now = now();
+		var publication = locked.effectiveAt(now);
+		if (publication.kind() != PublicationKind.RECURRING_RECRUITMENT
+				|| publication.status() != PublicationStatus.EXPIRED && !"AUTHOR_CLOSED".equals(publication.closeReason())) {
+			throw PublicationFailure.conflict(publication);
+		}
+		var positions = repository.positions(publication);
+		if (positions.stream().noneMatch(position -> position.open() > 0)) throw PublicationFailure.conflict(publication);
+		var mode = activeMode(publication.gameId(), publication.modeId());
+		repository.expirePrevious(publication.kind(), actorId, mode, now);
+		if (repository.hasOpenRecruitment(actorId, mode)) {
+			throw new PublicationFailure(HttpStatus.CONFLICT, "PUBLICATION_LIMIT_REACHED");
+		}
+		repository.reopenRecruitment(publication, now.plusDays(RECRUITMENT_LIFETIME_DAYS));
+		return PublicationView.from(repository.find(publication.kind(), id, false), positions);
 	}
 
 	private void closeIncompatibleApplications(PublicationRow publication, Mode mode, List<PublicationPositionRow> positions,
 			OffsetDateTime now) {
-		for (var application : repository.pendingApplications(publication.id())) {
-			var profile = profiles.gamePreferences(application.applicantId(), publication.gameId(), publication.modeId());
+		var pending = repository.pendingApplications(publication);
+		var players = pending.stream().map(PendingApplication::applicantId).collect(Collectors.toSet());
+		var preferences = profiles.gamePreferences(players, publication.gameId(), publication.modeId());
+		for (var application : pending) {
+			var profile = preferences.get(application.applicantId());
 			boolean hasOption = positions.stream().anyMatch(position -> application.positionIds().contains(position.id())
 					&& rules.canApply(mode, position, profile));
-			if (!hasOption) repository.closeIncompatibleApplication(application.id(), now);
+			if (!hasOption) repository.closeIncompatibleApplication(publication.kind(), application.id(), now);
 		}
 	}
 
@@ -136,8 +169,10 @@ class SpotPublicationService {
 		return null;
 	}
 
-	private void savePositions(UUID publicationId, List<PublicationPositionRow> positions) {
-		for (int index = 0; index < positions.size(); index++) repository.savePosition(publicationId, positions.get(index), index);
+	private void savePositions(PublicationKind kind, UUID publicationId, List<PublicationPositionRow> positions) {
+		for (int index = 0; index < positions.size(); index++) {
+			repository.savePosition(kind, publicationId, positions.get(index), index);
+		}
 	}
 
 	private PublicationRow lockOwned(UUID id, UUID ownerId) {
@@ -147,9 +182,16 @@ class SpotPublicationService {
 	}
 
 	private PublicationRow find(UUID id, boolean lock) {
-		var publication = repository.find(id, lock);
+		var publication = repository.find(PublicationKind.SPOT_GROUP, id, lock);
+		if (publication == null) publication = repository.find(PublicationKind.RECURRING_RECRUITMENT, id, lock);
 		if (publication == null) throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
 		return publication;
+	}
+
+	private void lockActiveOwner(UUID ownerId) {
+		if (!accounts.lockActivePlayersForUpdate(ownerId, ownerId).contains(ownerId)) {
+			throw new PublicationFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED");
+		}
 	}
 
 	private Mode activeMode(UUID gameId, UUID modeId) {

@@ -1,6 +1,6 @@
 # Proposta PD-12: contratos dos quatro fluxos de encontro
 
-**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). A [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32) implementa a criação, consulta, edição e encerramento de publicações pontuais. A [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34) implementa disponibilidade e convites pontuais.
+**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). O backend cobre publicações pontuais, disponibilidade e convites para jogar agora e anúncios e candidaturas de recrutamento recorrente. [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32), [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34) e [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35).
 
 ## Fontes e alcance
 
@@ -86,11 +86,21 @@ Estas operações e seus campos estão no OpenAPI. A implementação ocorre nas 
 
 ### Publicação pontual no backend
 
-A #32 aplica RF-010 e RF-012 em `SpotPublicationService` e `SpotPublicationRules`. O autor conta para a capacidade de equipe configurada no modo. O máximo por função também vem do catálogo. Os tamanhos aceitos para entrar na fila do jogo são independentes da capacidade durante a formação do grupo.
+A #32 aplica RF-010 e RF-012 em `PublicationService` e `PublicationRules`. O autor conta para a capacidade de equipe configurada no modo. O máximo por função também vem do catálogo. Os tamanhos aceitos para entrar na fila do jogo são independentes da capacidade durante a formação do grupo.
 
 Na edição, `revision` deve corresponder à versão atual. O servidor preserva os identificadores das posições que mantiveram função e requisitos. Para as demais posições, reaproveita identificadores da mesma função na ordem anterior quando possível. As candidaturas mantêm suas opções escolhidas e são encerradas quando nenhuma dessas opções continua livre e compatível. Se o perfil não informa rank, a candidatura pode permanecer pendente. O encerramento manual fecha as candidaturas pendentes e registra o instante de encerramento da interação.
 
 O site e o app usam os mesmos campos, estados e códigos previstos para o fluxo pontual. A sessão web exige CSRF para mudanças. O app usa o token de sessão nativo.
+
+### Recrutamento recorrente no backend
+
+A #35 aplica RF-017 em `PublicationService` e `RecruitmentApplicationService`. Cada autor pode ter um recrutamento aberto de sete dias por jogo. A capacidade e os limites por função do catálogo se aplicam às posições anunciadas. O anúncio e as posições podem ser editados enquanto estiverem abertos, preservando as ocupações existentes.
+
+A candidatura pode apontar para várias posições do anúncio, com pelo menos uma livre e compatível. No aceite, o servidor revalida catálogo e perfil e usa a primeira posição livre e compatível na ordem do anúncio. Candidaturas afetadas que ainda têm outra posição livre e compatível continuam pendentes. Se o perfil mudou e perdeu a compatibilidade, a API encerra a candidatura com `REQUIREMENTS_CHANGED` e responde `422`. Informação ausente que permite continuar aparece em `warnings` na resposta do aceite.
+
+O autor pode reabrir um anúncio vencido ou encerrado por ele que ainda tenha vaga. O novo prazo é de sete dias a partir da reabertura. Posições ocupadas mantêm o vínculo com quem foi aceito e as candidaturas do período anterior guardam o estado final. A renovação antes do vencimento pertence à #37. A implementação da conversa vinculada pertence à #49.
+
+O site e o app usam os mesmos campos nos dois tipos de anúncio. Os avisos do aceite são opcionais, e os clientes existentes podem continuar usando `id` e `status`. Consulte o [OpenAPI](../api/openapi.yaml).
 
 Comandos inválidos retornam `application/problem+json`. Proposta de códigos estáveis: `PUBLICATION_NOT_FOUND`, `AVAILABILITY_NOT_FOUND`, `INTERACTION_NOT_FOUND` (`404` para recurso inexistente ou invisível); `ACTION_FORBIDDEN` (`403`); `PUBLICATION_LIMIT_REACHED`, `INTERACTION_EXPIRED`, `SLOT_UNAVAILABLE`, `STATE_CONFLICT` (`409`); `INCOMPATIBLE_REQUIREMENTS` (`422`). Uma incompatibilidade comprovada bloqueia o aceite. Dados que o catálogo não consegue verificar geram aviso conforme a [decisão da #22](catalogo-elegibilidade.md), sem afirmar compatibilidade definitiva.
 

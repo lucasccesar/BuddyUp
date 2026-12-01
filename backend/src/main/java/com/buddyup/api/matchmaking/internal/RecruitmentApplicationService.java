@@ -1,0 +1,203 @@
+package com.buddyup.api.matchmaking.internal;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.buddyup.api.accounts.ActivePlayers;
+import com.buddyup.api.accounts.MatchmakingProfiles;
+import com.buddyup.api.catalog.MatchmakingCatalog;
+import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
+
+@Service
+class RecruitmentApplicationService {
+	private final RecruitmentApplicationRepository applications;
+	private final PublicationRepository publications;
+	private final PublicationRules rules;
+	private final ActivePlayers accounts;
+	private final MatchmakingProfiles profiles;
+	private final MatchmakingCatalog catalog;
+	private final Clock clock;
+
+	RecruitmentApplicationService(RecruitmentApplicationRepository applications, PublicationRepository publications,
+			PublicationRules rules, ActivePlayers accounts, MatchmakingProfiles profiles, MatchmakingCatalog catalog, Clock clock) {
+		this.applications = applications;
+		this.publications = publications;
+		this.rules = rules;
+		this.accounts = accounts;
+		this.profiles = profiles;
+		this.catalog = catalog;
+		this.clock = clock;
+	}
+
+	@Transactional
+	InteractionView applyToPublication(UUID actor, UUID publicationId, ApplicationRequest request) {
+		var requested = new HashSet<>(request.positionIds());
+		if (requested.size() != request.positionIds().size()) throw PublicationFailure.invalid();
+		var reference = publication(publicationId, false);
+		if (reference.ownerId().equals(actor)) throw forbidden();
+		lockParticipants(actor, reference.ownerId(), true);
+		var locked = publication(publicationId, true);
+		var now = now();
+		var current = locked.effectiveAt(now);
+		var positions = publications.positions(current);
+		var options = positions.stream().filter(position -> requested.contains(position.id())).toList();
+		if (options.size() != requested.size()) throw PublicationFailure.invalid();
+		if (current.status() != PublicationStatus.OPEN || options.stream().noneMatch(position -> position.open() > 0)) {
+			throw PublicationFailure.slotUnavailable(current, positions);
+		}
+		var mode = catalog.activeMode(current.gameId(), current.modeId());
+		var profile = profiles.gamePreferences(actor, current.gameId(), current.modeId());
+		if (mode == null || options.stream().noneMatch(position -> rules.canApply(mode, position, profile))) {
+			throw PublicationFailure.incompatible();
+		}
+		var id = UUID.randomUUID();
+		if (!applications.insert(id, current, actor, request.positionIds(), now)) {
+			throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
+		}
+		return application(id).viewAt(current, now);
+	}
+
+	boolean hasApplication(UUID id) {
+		return applications.exists(id);
+	}
+
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	InteractionView getInteraction(UUID actor, UUID id) {
+		var app = application(id);
+		var publication = publication(app.publicationId(), false);
+		requireVisible(actor, app, publication);
+		return app.viewAt(publication, now());
+	}
+
+	@Transactional(noRollbackFor = RecruitmentRequirementsChanged.class)
+	AcceptedInteraction acceptInteraction(UUID actor, UUID id) {
+		var reference = application(id);
+		var original = publication(reference.publicationId(), false);
+		requireVisible(actor, reference, original);
+		if (!actor.equals(original.ownerId())) throw forbidden();
+		lockParticipants(actor, reference.applicantId(), true);
+		var locked = publication(reference.publicationId(), true);
+		var now = now();
+		var current = locked.effectiveAt(now);
+		var app = application(id);
+		var positions = publications.positions(current);
+		if ("SLOT_FILLED".equals(app.closeReason())) throw PublicationFailure.slotUnavailable(current, positions);
+		requirePending(app, current, now);
+		var requested = new HashSet<>(app.positionIds());
+		var open = positions.stream().filter(position -> position.open() > 0 && requested.contains(position.id())).toList();
+		if (current.status() != PublicationStatus.OPEN || open.isEmpty()) {
+			throw PublicationFailure.slotUnavailable(current, positions);
+		}
+		var mode = catalog.activeMode(current.gameId(), current.modeId());
+		var profile = profiles.gamePreferences(app.applicantId(), current.gameId(), current.modeId());
+		var position = mode == null ? null : open.stream().filter(option -> rules.canApply(mode, option, profile))
+				.findFirst().orElse(null);
+		if (position == null) {
+			applications.finish(id, InteractionStatus.CLOSED, "REQUIREMENTS_CHANGED", now);
+			throw new RecruitmentRequirementsChanged();
+		}
+		applications.accept(id, position.id(), now);
+		publications.occupyPosition(current, position.id(), now);
+		if (position.open() == 1) closeApplicationsWithoutAlternatives(current, positions, position.id(), mode, now);
+		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED, rules.warnings(mode, position, profile));
+	}
+
+	private void closeApplicationsWithoutAlternatives(PublicationRow publication, List<PublicationPositionRow> positions,
+			UUID filled, Mode mode, OffsetDateTime now) {
+		var alternatives = positions.stream().filter(position -> !filled.equals(position.id()) && position.open() > 0).toList();
+		if (alternatives.isEmpty()) return;
+		var affected = publications.pendingApplications(publication).stream()
+				.filter(application -> application.positionIds().contains(filled)).toList();
+		var players = affected.stream().map(PendingApplication::applicantId).collect(Collectors.toSet());
+		var preferences = profiles.gamePreferences(players, publication.gameId(), publication.modeId());
+		var closed = affected.stream().filter(application -> alternatives.stream().noneMatch(option ->
+				application.positionIds().contains(option.id()) && rules.canApply(mode, option, preferences.get(application.applicantId()))))
+				.map(PendingApplication::id).toList();
+		applications.closeApplicationsForFilledSlot(closed, now);
+	}
+
+	@Transactional
+	InteractionView declineInteraction(UUID actor, UUID id) {
+		return finishPending(actor, id, InteractionStatus.DECLINED, "RECIPIENT_DECLINED");
+	}
+
+	@Transactional
+	InteractionView cancelInteraction(UUID actor, UUID id) {
+		return finishPending(actor, id, InteractionStatus.CANCELLED, "ACTOR_CANCELLED");
+	}
+
+	private InteractionView finishPending(UUID actor, UUID id, InteractionStatus status, String reason) {
+		var reference = application(id);
+		var original = publication(reference.publicationId(), false);
+		requireVisible(actor, reference, original);
+		UUID authorized = status == InteractionStatus.DECLINED ? original.ownerId() : reference.applicantId();
+		if (!actor.equals(authorized)) throw forbidden();
+		lockParticipants(actor, actor.equals(original.ownerId()) ? reference.applicantId() : original.ownerId(), false);
+		var current = publication(reference.publicationId(), true);
+		var now = now();
+		requirePending(application(id), current, now);
+		applications.finish(id, status, reason, now);
+		return application(id).viewAt(current, now);
+	}
+
+	private void requirePending(RecruitmentApplication app, PublicationRow publication, OffsetDateTime now) {
+		var status = app.viewAt(publication, now).status();
+		if (status == InteractionStatus.EXPIRED) throw new PublicationFailure(HttpStatus.CONFLICT, "INTERACTION_EXPIRED");
+		if (status != InteractionStatus.PENDING) {
+			throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT", Map.of("interactionId", app.id(), "status", status));
+		}
+	}
+
+	private void requireVisible(UUID actor, RecruitmentApplication app, PublicationRow publication) {
+		if (!app.applicantId().equals(actor) && !publication.ownerId().equals(actor)) throw interactionNotFound();
+	}
+
+	private RecruitmentApplication application(UUID id) {
+		var app = applications.find(id);
+		if (app == null) throw interactionNotFound();
+		return app;
+	}
+
+	private PublicationRow publication(UUID id, boolean lock) {
+		var publication = publications.find(PublicationKind.RECURRING_RECRUITMENT, id, lock);
+		if (publication == null) throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
+		return publication;
+	}
+
+	private void lockParticipants(UUID actor, UUID other, boolean requireOther) {
+		var active = accounts.lockActivePlayers(actor, other);
+		if (!active.contains(actor)) throw new PublicationFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED");
+		if (requireOther && !active.contains(other)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
+	}
+
+	private PublicationFailure forbidden() {
+		return new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
+	}
+
+	private PublicationFailure interactionNotFound() {
+		return new PublicationFailure(HttpStatus.NOT_FOUND, "INTERACTION_NOT_FOUND");
+	}
+
+	private OffsetDateTime now() {
+		return clock.instant().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
+	}
+
+	private static final class RecruitmentRequirementsChanged extends PublicationFailure {
+		RecruitmentRequirementsChanged() {
+			super(HttpStatus.UNPROCESSABLE_CONTENT, "INCOMPATIBLE_REQUIREMENTS",
+					Map.of("status", InteractionStatus.CLOSED, "closeReason", "REQUIREMENTS_CHANGED"));
+		}
+	}
+}

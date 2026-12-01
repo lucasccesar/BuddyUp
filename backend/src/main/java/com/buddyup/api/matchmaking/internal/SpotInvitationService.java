@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -23,8 +24,8 @@ class SpotInvitationService {
 	private static final int LIFETIME_MINUTES = 30;
 	private final SpotInvitationRepository invitations;
 	private final SpotAvailabilityRepository availabilities;
-	private final SpotPublicationRepository publications;
-	private final SpotPublicationRules rules;
+	private final PublicationRepository publications;
+	private final PublicationRules rules;
 	private final ActivePlayers accounts;
 	private final CatalogProfileReferences games;
 	private final MatchmakingCatalog catalog;
@@ -32,7 +33,7 @@ class SpotInvitationService {
 	private final Clock clock;
 
 	SpotInvitationService(SpotInvitationRepository invitations, SpotAvailabilityRepository availabilities,
-			SpotPublicationRepository publications, SpotPublicationRules rules, ActivePlayers accounts,
+			PublicationRepository publications, PublicationRules rules, ActivePlayers accounts,
 			CatalogProfileReferences games, MatchmakingCatalog catalog, MatchmakingProfiles profiles, Clock clock) {
 		this.invitations = invitations;
 		this.availabilities = availabilities;
@@ -46,7 +47,7 @@ class SpotInvitationService {
 	}
 
 	@Transactional
-	InvitationView createInvitation(UUID actor, CreateInvitation request) {
+	InteractionView createInvitation(UUID actor, CreateInvitation request) {
 		if (request.kind() != InvitationKind.SPOT || (request.publicationId() == null) != (request.positionId() == null)) {
 			throw PublicationFailure.invalid();
 		}
@@ -63,20 +64,20 @@ class SpotInvitationService {
 		if (available.status() != AvailabilityStatus.ACTIVE) throw SpotAvailabilityService.availabilityConflict(available);
 		checkEligibility(available.gameId(), recipient, publication, request.positionId(), now);
 		var invite = new SpotInvitation(UUID.randomUUID(), available.id(), available.gameId(), actor, recipient,
-				request.publicationId(), request.positionId(), InvitationStatus.PENDING, null, now, now.plusMinutes(LIFETIME_MINUTES),
+				request.publicationId(), request.positionId(), InteractionStatus.PENDING, null, now, now.plusMinutes(LIFETIME_MINUTES),
 				null, null);
 		invitations.insert(invite);
 		return invite.viewAt(now, publication);
 	}
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-	InvitationView getInteraction(UUID actor, UUID id) {
+	InteractionView getInteraction(UUID actor, UUID id) {
 		var invite = visibleTo(actor, id);
 		return invite.viewAt(now(), publication(invite.publicationId(), false));
 	}
 
 	@Transactional
-	AcceptedInvitation acceptInteraction(UUID actor, UUID id) {
+	AcceptedInteraction acceptInteraction(UUID actor, UUID id) {
 		var reference = visibleTo(actor, id);
 		if (!actor.equals(reference.recipientId())) throw forbidden();
 		var active = lockPlayers(actor, reference.inviterId());
@@ -86,26 +87,26 @@ class SpotInvitationService {
 		checkPending(invite, publication, now);
 		if (!active.contains(invite.inviterId())) throw conflict(invite.viewAt(now, publication));
 		checkEligibility(invite.gameId(), actor, publication, invite.positionId(), now);
-		if (publication != null) publications.occupyPosition(publication.id(), invite.positionId(), now);
-		invitations.transition(id, InvitationStatus.ACCEPTED, null, now);
+		if (publication != null) publications.occupyPosition(publication, invite.positionId(), now);
+		invitations.transition(id, InteractionStatus.ACCEPTED, null, now);
 		availabilities.closeOnAcceptance(actor, now);
 		invitations.closeForOtherAcceptance(actor, now);
-		return new AcceptedInvitation(id, InvitationStatus.ACCEPTED);
+		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED, List.of());
 	}
 
 	@Transactional
-	InvitationView declineInteraction(UUID actor, UUID id) {
-		return finishPending(actor, id, InvitationStatus.DECLINED, "RECIPIENT_DECLINED");
+	InteractionView declineInteraction(UUID actor, UUID id) {
+		return finishPending(actor, id, InteractionStatus.DECLINED, "RECIPIENT_DECLINED");
 	}
 
 	@Transactional
-	InvitationView cancelInteraction(UUID actor, UUID id) {
-		return finishPending(actor, id, InvitationStatus.CANCELLED, "ACTOR_CANCELLED");
+	InteractionView cancelInteraction(UUID actor, UUID id) {
+		return finishPending(actor, id, InteractionStatus.CANCELLED, "ACTOR_CANCELLED");
 	}
 
-	private InvitationView finishPending(UUID actor, UUID id, InvitationStatus outcome, String reason) {
+	private InteractionView finishPending(UUID actor, UUID id, InteractionStatus outcome, String reason) {
 		var reference = visibleTo(actor, id);
-		UUID authorized = outcome == InvitationStatus.DECLINED ? reference.recipientId() : reference.inviterId();
+		UUID authorized = outcome == InteractionStatus.DECLINED ? reference.recipientId() : reference.inviterId();
 		if (!actor.equals(authorized)) throw forbidden();
 		UUID other = actor.equals(reference.recipientId()) ? reference.inviterId() : reference.recipientId();
 		lockPlayers(actor, other);
@@ -139,17 +140,17 @@ class SpotInvitationService {
 
 	private PublicationRow publication(UUID id, boolean lock) {
 		if (id == null) return null;
-		var publication = publications.find(id, lock);
+		var publication = publications.find(PublicationKind.SPOT_GROUP, id, lock);
 		if (publication == null) throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
 		return publication;
 	}
 
 	private void checkPending(SpotInvitation invite, PublicationRow publication, OffsetDateTime now) {
 		var current = invite.viewAt(now, publication);
-		if (current.status() == InvitationStatus.EXPIRED) {
+		if (current.status() == InteractionStatus.EXPIRED) {
 			throw new PublicationFailure(HttpStatus.CONFLICT, "INTERACTION_EXPIRED");
 		}
-		if (current.status() != InvitationStatus.PENDING) throw conflict(current);
+		if (current.status() != InteractionStatus.PENDING) throw conflict(current);
 	}
 
 	private void checkEligibility(UUID gameId, UUID recipient, PublicationRow publication, UUID positionId,
@@ -160,13 +161,10 @@ class SpotInvitationService {
 		}
 		if (!publication.gameId().equals(gameId)) throw PublicationFailure.invalid();
 		var current = publication.effectiveAt(now);
-		var positions = publications.positions(publication.id());
+		var positions = publications.positions(publication);
 		var position = positions.stream().filter(candidate -> candidate.id().equals(positionId)).findFirst().orElse(null);
 		if (current.status() != PublicationStatus.OPEN || position == null || position.open() <= 0) {
-			long open = current.status() == PublicationStatus.OPEN
-					? positions.stream().mapToLong(PublicationPositionRow::open).sum() : 0;
-			throw new PublicationFailure(HttpStatus.CONFLICT, "SLOT_UNAVAILABLE", Map.of("publicationId", current.id(),
-					"status", current.status(), "revision", current.revision(), "openSlots", open));
+			throw PublicationFailure.slotUnavailable(current, positions);
 		}
 		var mode = catalog.activeMode(gameId, current.modeId());
 		if (mode == null || !rules.canApply(mode, position, profiles.gamePreferences(recipient, gameId, current.modeId()))) {
@@ -178,7 +176,7 @@ class SpotInvitationService {
 		return new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
 	}
 
-	private PublicationFailure conflict(InvitationView invitation) {
+	private PublicationFailure conflict(InteractionView invitation) {
 		return new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT", Map.of("interactionId", invitation.id(),
 				"status", invitation.status()));
 	}

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -72,6 +73,11 @@ class PlayerProfileService implements MatchmakingProfiles {
 				.filter(metric -> metric.modeId().equals(modeId) && metric.rankId() != null)
 				.map(metric -> new PlatformRank(metric.platformId(), metric.rankId())).distinct().toList();
 		return new GamePreferences(platforms, Set.copyOf(profile.roleIds()), ranks);
+	}
+
+	@Override
+	public Map<UUID, GamePreferences> gamePreferences(Set<UUID> playerIds, UUID gameId, UUID modeId) {
+		return profiles.gamePreferences(playerIds, gameId, modeId);
 	}
 
 	@Transactional

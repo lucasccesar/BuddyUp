@@ -490,7 +490,7 @@ export interface paths {
         put?: never;
         /**
          * Publicar vagas pontuais ou recrutamento recorrente
-         * @description Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias. Na publicação pontual, o autor conta na capacidade do modo e os limites por função vêm do catálogo. O backend atual aceita SPOT_GROUP; o tipo RECURRING_RECRUITMENT é planejado e retorna 400 nesta etapa.
+         * @description Exige jogo e modo ativos. Uma pessoa pode ter uma publicação ativa por jogo em cada fluxo. Publicação pontual vence em 20 minutos; recrutamento em 7 dias. Os limites por função vêm do catálogo. Na publicação pontual, o autor conta na capacidade do modo. No recrutamento, a capacidade limita as vagas anunciadas.
          */
         post: operations["createPublication"];
         delete?: never;
@@ -510,7 +510,7 @@ export interface paths {
         };
         /**
          * Consultar publicação e posições atualizadas
-         * @description Disponível para publicações pontuais. O prazo é avaliado pelo relógio do servidor.
+         * @description O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação.
          */
         get: operations["getPublication"];
         put?: never;
@@ -520,7 +520,7 @@ export interface paths {
         head?: never;
         /**
          * Editar posições e requisitos de uma publicação
-         * @description Disponível para publicações pontuais abertas e exige a revisão atual. Preserva candidaturas que ainda têm posição escolhida compatível. Encerra as que perderam todas as opções com closeReason REQUIREMENTS_CHANGED. A edição não altera o vencimento original nem descarta vagas ocupadas.
+         * @description Exige publicação aberta e a revisão atual. Preserva candidaturas que ainda têm posição escolhida compatível. Encerra as que perderam todas as opções com closeReason REQUIREMENTS_CHANGED. A edição não altera o vencimento original nem descarta vagas ocupadas.
          */
         patch: operations["updatePublication"];
         trace?: never;
@@ -538,7 +538,7 @@ export interface paths {
         put?: never;
         /**
          * Encerrar publicação própria
-         * @description Disponível para publicações pontuais. Repetir um encerramento manual retorna o mesmo estado.
+         * @description Repetir um encerramento manual retorna o mesmo estado.
          */
         post: operations["closePublication"];
         delete?: never;
@@ -582,7 +582,7 @@ export interface paths {
         put?: never;
         /**
          * Reabrir manualmente recrutamento recorrente próprio
-         * @description Inicia novo prazo de 7 dias. A reabertura pontual decorre da saída elegível.
+         * @description Reabre um anúncio vencido ou encerrado pelo autor que ainda tenha vaga. Inicia novo prazo de 7 dias e preserva a ocupação e os estados finais das candidaturas anteriores. O autor pode ter um único recrutamento aberto por jogo.
          */
         post: operations["reopenRecruitmentPublication"];
         delete?: never;
@@ -604,7 +604,7 @@ export interface paths {
         put?: never;
         /**
          * Candidatar-se a uma ou mais posições compatíveis
-         * @description Cria interação pendente e conversa privada com o autor.
+         * @description O backend atual cria candidaturas pendentes para recrutamento recorrente. Pelo menos uma posição informada precisa estar livre e compatível. Cada candidato pode ter uma candidatura pendente ou aceita por anúncio. A candidatura pontual e a conversa privada seguem nas entregas de seus fluxos.
          */
         post: operations["applyToPublication"];
         delete?: never;
@@ -716,7 +716,7 @@ export interface paths {
         };
         /**
          * Consultar estado e prazo de candidatura ou convite
-         * @description No backend atual apenas os participantes de convites SPOT_INVITATION podem consultar esta operação.
+         * @description O backend atual permite consulta aos participantes de convites SPOT_INVITATION e candidaturas RECURRING_APPLICATION.
          */
         get: operations["getInteraction"];
         put?: never;
@@ -738,7 +738,7 @@ export interface paths {
         put?: never;
         /**
          * Aceitar uma candidatura ou um convite
-         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. O backend atual aceita convites SPOT_INVITATION. Ao aceitar, encerra a disponibilidade pontual e os demais convites pontuais pendentes.
+         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. Um aceite de SPOT_INVITATION encerra a disponibilidade pontual e os demais convites pontuais pendentes. No aceite de RECURRING_APPLICATION, o autor ocupa a primeira posição livre e compatível dentre as escolhidas pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com outra posição livre e compatível permanecem pendentes.
          */
         post: operations["acceptInteraction"];
         delete?: never;
@@ -760,7 +760,7 @@ export interface paths {
         put?: never;
         /**
          * Recusar candidatura ou convite pendente
-         * @description No backend atual o destinatário pode recusar um convite SPOT_INVITATION pendente.
+         * @description O destinatário pode recusar um convite SPOT_INVITATION ou uma candidatura RECURRING_APPLICATION pendente.
          */
         post: operations["declineInteraction"];
         delete?: never;
@@ -782,7 +782,7 @@ export interface paths {
         put?: never;
         /**
          * Cancelar candidatura ou convite pendente enviado por si
-         * @description No backend atual o remetente pode cancelar um convite SPOT_INVITATION pendente.
+         * @description O remetente pode cancelar um convite SPOT_INVITATION ou uma candidatura RECURRING_APPLICATION pendente.
          */
         post: operations["cancelInteraction"];
         delete?: never;
@@ -1491,6 +1491,8 @@ export interface components {
             id: string;
             /** @enum {string} */
             status: "ACCEPTED";
+            /** @description Códigos de requisitos que não puderam ser verificados no aceite de uma candidatura recorrente. */
+            warnings?: string[];
         };
         ApiProblem: {
             /** Format: uri-reference */
@@ -3144,10 +3146,13 @@ export interface operations {
                     "application/json": components["schemas"]["Publication"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     applyToPublication: {
@@ -3182,11 +3187,11 @@ export interface operations {
                     /**
                      * @example {
                      *       "id": "99999999-9999-4999-8999-999999999997",
-                     *       "kind": "SPOT_APPLICATION",
+                     *       "kind": "RECURRING_APPLICATION",
                      *       "status": "PENDING",
                      *       "closeReason": null,
                      *       "gameId": "11111111-1111-4111-8111-111111111111",
-                     *       "publicationId": "44444444-4444-4444-8444-444444444444",
+                     *       "publicationId": "44444444-4444-4444-8444-444444444445",
                      *       "availabilityId": null,
                      *       "initiatorId": "88888888-8888-4888-8888-888888888888",
                      *       "recipientId": "77777777-7777-4777-8777-777777777777",
@@ -3194,7 +3199,7 @@ export interface operations {
                      *         "55555555-5555-4555-8555-555555555555"
                      *       ],
                      *       "createdAt": "2026-11-29T20:00:00Z",
-                     *       "expiresAt": "2026-11-29T20:20:00Z",
+                     *       "expiresAt": "2026-12-06T20:00:00Z",
                      *       "acceptedAt": null
                      *     }
                      */
@@ -3207,6 +3212,7 @@ export interface operations {
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
             422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     listOwnAvailabilities: {

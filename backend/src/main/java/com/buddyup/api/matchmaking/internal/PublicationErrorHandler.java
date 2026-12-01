@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = {SpotPublicationController.class, SpotAvailabilityController.class,
-		SpotInvitationController.class})
+@RestControllerAdvice(assignableTypes = {PublicationController.class, SpotAvailabilityController.class,
+		InteractionController.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 class PublicationErrorHandler {
 	private static final Logger LOGGER = LoggerFactory.getLogger(PublicationErrorHandler.class);
