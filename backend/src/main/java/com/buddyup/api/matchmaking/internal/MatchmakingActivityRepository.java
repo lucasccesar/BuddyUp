@@ -13,7 +13,9 @@ class MatchmakingActivityRepository {
 	private static final String PUBLICATIONS = """
 			select p.id, '%2$s' as kind,
 			       case when p.status = 'OPEN' and p.expires_at <= :now then 'EXPIRED' else p.status end as status,
-			       p.close_reason, p.source_catalog, p.game_id, p.created_at, p.expires_at,
+			       case when p.moderation_visibility = 'VISIBLE' and p.close_reason <> 'ACCOUNT_SUSPENDED'
+			            then p.close_reason end as close_reason,
+			       p.source_catalog, p.game_id, p.created_at, p.expires_at,
 			       case when p.status <> 'OPEN' then coalesce(p.finished_at, least(p.expires_at, :now))
 			            when p.expires_at <= :now then p.expires_at end as finished_at
 			from buddyup.%1$s_publication p where p.owner_id = :viewer
@@ -21,7 +23,8 @@ class MatchmakingActivityRepository {
 	private static final String AVAILABILITIES = """
 			select a.id, '%2$s' as kind,
 			       case when a.status = 'ACTIVE' and a.expires_at <= :now then 'EXPIRED' else a.status end as status,
-			       a.close_reason, a.source_catalog, a.game_id, a.created_at, a.expires_at,
+			       case when a.close_reason <> 'ACCOUNT_SUSPENDED' then a.close_reason end as close_reason,
+			       a.source_catalog, a.game_id, a.created_at, a.expires_at,
 			       case when a.status = 'CLOSED' then a.closed_at
 			            when a.status = 'EXPIRED' or a.expires_at <= :now then a.expires_at end as finished_at
 			from buddyup.%1$s_availability a where a.player_id = :viewer

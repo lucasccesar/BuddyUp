@@ -64,13 +64,15 @@ A [#61](https://github.com/lucasccesar/BuddyUp/issues/61) aplica RF-031 em `Staf
 
 O backend consulta a permissão persistida e invalida provas de alteração de cargos após uma mudança. Login e consulta da sessão retornam os cargos explícitos no campo `roles`. Dono também tem as permissões de Catálogo e Moderação no servidor. O site usa esse campo para apresentar o painel. As versões mobile instaladas recebem os mesmos campos e valores de enum de sessão.
 
+Uma suspensão registrada pela moderação revoga as sessões na mesma transação que fecha vagas, disponibilidades e interações pendentes. As sessões web e mobile passam a receber `401 SESSION_REVOKED`. O fluxo em tempo real revalida a sessão e encerra a inscrição revogada. Consulte os efeitos em [Denúncias e evidências](moderacao.md).
+
 Para provisionar o primeiro Dono, um administrador do PostgreSQL identifica o UUID de uma conta ativa com e-mail verificado e senha configurada, grava `OWNER` em `buddyup.account_staff_role` e registra o responsável e o motivo no registro operacional. A migração cria as tabelas com todos os cargos inicialmente vazios.
 
 ## Validação de ameaças
 
 | Cenário | Resultado esperado | Verificação |
 | --- | --- | --- |
-| Sessão anterior após redefinição de senha ou suspensão | Operações protegidas falham com `401 SESSION_REVOKED`, e conexões afetadas são encerradas. | A redefinição da senha é coberta por teste HTTP com sessão persistida no PostgreSQL. Suspensão e conexões em tempo real são verificadas nas respectivas entregas. |
+| Sessão anterior após redefinição de senha ou suspensão | Operações protegidas falham com `401 SESSION_REVOKED`, e conexões afetadas são encerradas. | Testes HTTP com sessão persistida no PostgreSQL cobrem redefinição e suspensão. O teste de chat entre instâncias cobre encerramento da inscrição após revogação. |
 | Identidade Google ou Apple vinculada a outra conta | `409 IDENTITY_ALREADY_LINKED` sem mudar a propriedade do vínculo. | Testes HTTP conferem a prova vinculada à sessão e a propriedade persistida. |
 | Google com e-mail externo coincidente | `409 ACCOUNT_PROOF_REQUIRED` sem nova sessão, seguido de confirmação na conta já existente. | Teste HTTP simula a resposta assinada do provedor e verifica que o vínculo e a sessão não foram criados. |
 | Pessoa sem cargo Dono tenta alterar cargos | `403 ROLE_FORBIDDEN` sem mudança no acesso. | Teste HTTP com PostgreSQL verifica a autorização, os cargos persistidos e a auditoria. |

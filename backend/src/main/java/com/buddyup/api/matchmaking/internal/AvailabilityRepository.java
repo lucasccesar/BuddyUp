@@ -17,7 +17,8 @@ import com.buddyup.api.catalog.CatalogProfileReferences.Game;
 class AvailabilityRepository {
 	private static final String SELECT_AVAILABILITY = """
 			select id, player_id, md5(jsonb_build_array('games', source_catalog, game_id)::text)::uuid as game_id,
-			       status, close_reason, revision, created_at, expires_at, closed_at, '%s' as kind
+			       status, case when close_reason <> 'ACCOUNT_SUSPENDED' then close_reason end as close_reason,
+			       revision, created_at, expires_at, closed_at, '%s' as kind
 			from %s
 			""";
 	private static final String RECENT = "where player_id = ? and coalesce(closed_at, expires_at) > ?\n";

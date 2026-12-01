@@ -21,10 +21,12 @@ import com.buddyup.api.accounts.ActiveAccountSession;
 class ModerationController {
 	private final ActiveAccountSession accounts;
 	private final ModerationService service;
+	private final ModerationActions actions;
 
-	ModerationController(ActiveAccountSession accounts, ModerationService service) {
+	ModerationController(ActiveAccountSession accounts, ModerationService service, ModerationActions actions) {
 		this.accounts = accounts;
 		this.service = service;
+		this.actions = actions;
 	}
 
 	@PostMapping("/v1/reports")
@@ -44,6 +46,13 @@ class ModerationController {
 	ResponseEntity<ReportEvidence> accessEvidence(@PathVariable UUID reportId,
 			@Valid @RequestBody EvidenceAccessRequest body, HttpServletRequest request) {
 		var result = service.accessEvidence(accounts.activeWebAccount(request, true), reportId, body.reason());
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+	}
+
+	@PostMapping("/v1/admin/moderation/reports/{reportId}/actions")
+	ResponseEntity<ModerationAction> applyAction(@PathVariable UUID reportId,
+			@Valid @RequestBody ModerationActionRequest body, HttpServletRequest request) {
+		var result = actions.apply(accounts.activeWebAccount(request, true), reportId, body);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
 	}
 }

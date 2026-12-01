@@ -81,6 +81,11 @@ class AccountSessions {
 				OffsetDateTime.now(clock), session.id());
 	}
 
+	void revokeAll(UUID accountId, OffsetDateTime now) {
+		jdbc.update("update buddyup.account_session set revoked_at = ? where account_id = ? and revoked_at is null",
+				now, accountId);
+	}
+
 	ActiveSession lockActive(Credential credential) {
 		return lockActive(credential, null);
 	}

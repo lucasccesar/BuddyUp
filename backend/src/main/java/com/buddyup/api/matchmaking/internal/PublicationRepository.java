@@ -19,7 +19,7 @@ class PublicationRepository {
 	private static final String SELECT_PUBLICATION = """
 			select id, owner_id, md5(jsonb_build_array('games', source_catalog, game_id)::text)::uuid as game_id,
 			       md5(jsonb_build_array('game_modes', source_catalog, mode_id)::text)::uuid as mode_id,
-			       status, close_reason, revision, created_at, expires_at
+			       status, close_reason, revision, created_at, expires_at, moderation_visibility
 			from %s_publication where id = ?
 			""";
 
@@ -153,6 +153,17 @@ class PublicationRepository {
 				""".formatted(prefix(publication.kind())), now, publication.id());
 	}
 
+	void withdraw(PublicationRow publication, PublicationVisibility visibility, OffsetDateTime now) {
+		String reason = visibility == PublicationVisibility.REMOVED ? "MODERATION_REMOVED" : "MODERATION_HIDDEN";
+		jdbc.update("""
+				update %s_publication set moderation_visibility = ?, revision = revision + 1,
+				    close_reason = case when status in ('OPEN', 'FULL') then ? else close_reason end,
+				    finished_at = case when status in ('OPEN', 'FULL') then ? else finished_at end,
+				    status = case when status in ('OPEN', 'FULL') then 'CLOSED' else status end
+				where id = ?
+				""".formatted(prefix(publication.kind())), visibility.name(), reason, now, publication.id());
+	}
+
 	List<PendingApplication> pendingApplications(PublicationRow publication) {
 		return jdbc.query("""
 				select application.id, application.applicant_id,
@@ -236,6 +247,7 @@ class PublicationRepository {
 		return new PublicationRow(row.getObject("id", UUID.class), kind, row.getObject("owner_id", UUID.class),
 				row.getObject("game_id", UUID.class), row.getObject("mode_id", UUID.class),
 				PublicationStatus.valueOf(row.getString("status")), row.getString("close_reason"), row.getLong("revision"),
-				row.getObject("created_at", OffsetDateTime.class), row.getObject("expires_at", OffsetDateTime.class));
+				row.getObject("created_at", OffsetDateTime.class), row.getObject("expires_at", OffsetDateTime.class),
+				PublicationVisibility.valueOf(row.getString("moderation_visibility")));
 	}
 }

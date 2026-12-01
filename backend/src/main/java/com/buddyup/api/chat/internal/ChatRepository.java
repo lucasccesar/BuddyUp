@@ -53,9 +53,13 @@ class ChatRepository {
 				insert into buddyup.chat_conversation (interaction_id) values (?)
 				on conflict (interaction_id) do nothing
 				""", interaction);
-		jdbc.queryForObject("""
+		if (!lockExistingConversation(interaction)) throw new IllegalStateException("Chat conversation required");
+	}
+
+	boolean lockExistingConversation(UUID interaction) {
+		return !jdbc.queryForList("""
 				select last_change from buddyup.chat_conversation where interaction_id = ? for update
-				""", Long.class, interaction);
+				""", Long.class, interaction).isEmpty();
 	}
 
 	long recordChange(UUID interaction, OffsetDateTime now) {
@@ -88,6 +92,14 @@ class ChatRepository {
 				update buddyup.chat_message set body = null, deleted_at = ?, revision = revision + 1
 				where interaction_id = ? and id = ?
 				""", now, interaction, id);
+	}
+
+	boolean hide(UUID interaction, UUID id, OffsetDateTime now) {
+		return jdbc.update("""
+				update buddyup.chat_message
+				set moderation_hidden_body = body, body = null, deleted_at = ?, revision = revision + 1
+				where interaction_id = ? and id = ? and deleted_at is null
+				""", now, interaction, id) == 1;
 	}
 
 	UUID preserve(UUID interaction, UUID reporter, ChatMessage message, OffsetDateTime now) {

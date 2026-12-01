@@ -43,7 +43,15 @@ class PlayerProfileService implements MatchmakingProfiles {
 
 	@Transactional(readOnly = true)
 	PlayerProfileView profile(UUID playerId) {
-		PlayerProfileView profile = profiles.profile(playerId);
+		return requireProfile(profiles.profile(playerId));
+	}
+
+	@Transactional(readOnly = true)
+	PlayerProfileView publicProfile(UUID playerId) {
+		return requireProfile(profiles.profile(playerId, true));
+	}
+
+	private PlayerProfileView requireProfile(PlayerProfileView profile) {
 		if (profile == null) throw PlayerProfileFailure.notFound("PROFILE_NOT_FOUND");
 		return profile;
 	}

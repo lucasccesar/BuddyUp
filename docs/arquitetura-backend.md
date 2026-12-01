@@ -39,6 +39,8 @@ A migração `V8__create_staff_roles_and_audit.sql` cria os vínculos de cargo p
 
 Em moderação, abrir uma evidência bloqueia a conta do autor do acesso antes de conferir o cargo. Isso ordena o acesso e uma eventual revogação concorrente. A mesma transação mantém a denúncia disponível, lê a cópia e grava a justificativa. A fila usa a data e o identificador para paginar e retorna resumos das denúncias. Consulte o modelo e os prazos em [Denúncias e evidências](moderacao.md).
 
+Aplicar uma medida usa o bloqueio compartilhado do catálogo e as contas envolvidas na ordem dos UUIDs. A suspensão publica `AccountSuspended` dentro da transação para encerrar encontros. Ocultar uma mensagem usa o bloqueio da conversa e reaproveita o formato de mensagem indisponível na API. A medida, seus efeitos e o registro de auditoria são confirmados juntos.
+
 ### Identidades de login externas
 
 A migração `V18__create_social_sign_in.sql` guarda um vínculo único por par de provedor e identificador e um vínculo por provedor em cada conta. O PostgreSQL registra o canal, os resumos criptográficos dos segredos de cada fluxo e das provas, os prazos e a identidade verificada. O código do provedor é validado fora da transação, depois de consumir o fluxo. O serviço usa as chaves públicas dos provedores para verificar a assinatura e confere emissor, destinatário, nonce e validade.

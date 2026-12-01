@@ -20,7 +20,7 @@ class SpotPublicationExpiryTest {
 		var deadline = createdAt.plusMinutes(20);
 		var publication = new PublicationRow(UUID.randomUUID(), PublicationKind.SPOT_GROUP,
 				UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-				PublicationStatus.OPEN, null, 4, createdAt, deadline);
+				PublicationStatus.OPEN, null, 4, createdAt, deadline, PublicationVisibility.VISIBLE);
 
 		clock.setInstant(deadline.toInstant().minusNanos(1));
 		assertThat(publication.effectiveAt(OffsetDateTime.now(clock)).status()).isEqualTo(PublicationStatus.OPEN);

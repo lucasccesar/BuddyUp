@@ -969,7 +969,7 @@ paths:
       tags: [Profiles]
       operationId: getPlayerProfile
       summary: Consultar perfil visível de outro jogador
-      description: Requer sessão ativa. IDs, ranks e métricas de jogo são autodeclarados.
+      description: Requer sessão ativa. Perfis ocultados pela moderação retornam 404. IDs, ranks e métricas de jogo são autodeclarados.
       security:
         - webSession: []
         - nativeSession: []
@@ -1263,7 +1263,7 @@ paths:
       x-buddyup-implementation: implemented
       description: >-
         O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação.
-        Publicações de contas inativas ou bloqueadas em qualquer sentido retornam 404.
+        Publicações retiradas pela moderação ou de contas inativas ou bloqueadas em qualquer sentido retornam 404.
       security:
         - webSession: []
         - nativeSession: []
@@ -2659,6 +2659,50 @@ paths:
         '404': { $ref: '#/components/responses/ModerationReportNotFound' }
         '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
         '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/reports/{reportId}/actions:
+    parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Moderation]
+      operationId: applyModerationAction
+      summary: Aplicar uma medida na denúncia e registrar o motivo
+      description: |
+        Disponível em sessão web para Moderação e Dono. A denúncia identifica o conteúdo e a conta afetada.
+        A remoção exige uma denúncia de publicação. Só Dono pode suspender outra conta da equipe. A própria conta e contas com cargo Dono são protegidas contra suspensão.
+        Uma revisão manual com resultado `UNDERAGE` aplica a mesma suspensão. `ELIGIBLE` e `INCONCLUSIVE` registram o resultado da análise.
+        Reenvie o mesmo identificador com o mesmo conteúdo e a mesma autoria para recuperar o resultado da medida já registrada.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplyModerationAction' }
+      responses:
+        '200':
+          description: Medida auditada. changed indica se houve mudança no conteúdo ou no estado da conta.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModerationAction' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ModerationForbidden' }
+        '404': { $ref: '#/components/responses/ModerationReportNotFound' }
+        '409':
+          description: Identificador da medida já usado com outros dados ou outra autoria na mesma denúncia.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              example: { type: 'about:blank', title: Conflict, status: 409, code: MODERATION_ACTION_ID_CONFLICT }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
 components:
   securitySchemes:
     webSession:
@@ -3182,6 +3226,42 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    ModerationActionType:
+      type: string
+      enum: [HIDE_CONTENT, REMOVE_PUBLICATION, SUSPEND_ACCOUNT, REVIEW_AGE]
+    AgeReviewOutcome:
+      type: string
+      enum: [ELIGIBLE, UNDERAGE, INCONCLUSIVE]
+    ApplyModerationAction:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [id, type, reason]
+          properties:
+            id: { type: string, format: uuid }
+            type: { type: string, enum: [HIDE_CONTENT, REMOVE_PUBLICATION, SUSPEND_ACCOUNT] }
+            reason: { $ref: '#/components/schemas/ReportReason' }
+        - type: object
+          additionalProperties: false
+          required: [id, type, ageOutcome, reason]
+          properties:
+            id: { type: string, format: uuid }
+            type: { type: string, const: REVIEW_AGE }
+            ageOutcome: { $ref: '#/components/schemas/AgeReviewOutcome' }
+            reason: { $ref: '#/components/schemas/ReportReason' }
+    ModerationAction:
+      type: object
+      required: [id, reportId, actorId, subjectId, type, ageOutcome, reason, changed, occurredAt]
+      properties:
+        id: { type: string, format: uuid }
+        reportId: { type: string, format: uuid }
+        actorId: { type: string, format: uuid }
+        subjectId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/ModerationActionType' }
+        ageOutcome: { type: [string, 'null'], enum: [null, ELIGIBLE, UNDERAGE, INCONCLUSIVE] }
+        reason: { $ref: '#/components/schemas/ReportReason' }
+        changed: { type: boolean }
+        occurredAt: { type: string, format: date-time }
     ReportTargetType:
       type: string
       enum: [PROFILE, PUBLICATION, CHAT_MESSAGE]
@@ -3288,10 +3368,16 @@ components:
         authorId: { type: string, format: uuid }
         position: { type: integer, format: int64, minimum: 1 }
         revision: { type: integer, format: int64, minimum: 1 }
-        text: { type: [string, 'null'], maxLength: 2000 }
+        text:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Nulo para mensagens excluídas ou ocultadas pela moderação.
         createdAt: { type: string, format: date-time }
         editedAt: { type: [string, 'null'], format: date-time }
-        deletedAt: { type: [string, 'null'], format: date-time }
+        deletedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Instante em que a mensagem ficou indisponível aos participantes.
     ChatMessagePage:
       type: object
       required: [items, nextAfter]
@@ -3967,7 +4053,9 @@ components:
         status:
           type: string
           enum: [ACTIVE, OPEN, FULL, PENDING, ACCEPTED, DECLINED, CANCELLED, CLOSED, EXPIRED, RECONFIRMATION_REQUIRED]
-        closeReason: { type: [string, 'null'] }
+        closeReason:
+          type: [string, 'null']
+          description: Motivo público do encerramento. Medidas internas podem aparecer como encerradas com motivo nulo.
         gameId: { type: string, format: uuid }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }

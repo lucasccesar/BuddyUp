@@ -32,7 +32,7 @@ class AccountPlayerDirectory implements ActivePlayers {
 				select exists (
 				    select from buddyup.player_profile profile
 				    join buddyup.account account on account.id = profile.account_id
-				    where profile.account_id = ? and account.state = 'ACTIVE'
+				    where profile.account_id = ? and account.state = 'ACTIVE' and profile.moderation_hidden_at is null
 				)
 				""", Boolean.class, player));
 	}

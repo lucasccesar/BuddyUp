@@ -573,7 +573,7 @@ export interface paths {
         };
         /**
          * Consultar perfil visível de outro jogador
-         * @description Requer sessão ativa. IDs, ranks e métricas de jogo são autodeclarados.
+         * @description Requer sessão ativa. Perfis ocultados pela moderação retornam 404. IDs, ranks e métricas de jogo são autodeclarados.
          */
         get: operations["getPlayerProfile"];
         put?: never;
@@ -702,7 +702,7 @@ export interface paths {
         };
         /**
          * Consultar publicação e posições atualizadas
-         * @description O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação. Publicações de contas inativas ou bloqueadas em qualquer sentido retornam 404.
+         * @description O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação. Publicações retiradas pela moderação ou de contas inativas ou bloqueadas em qualquer sentido retornam 404.
          */
         get: operations["getPublication"];
         put?: never;
@@ -1368,10 +1368,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/moderation/reports/{reportId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Aplicar uma medida na denúncia e registrar o motivo
+         * @description Disponível em sessão web para Moderação e Dono. A denúncia identifica o conteúdo e a conta afetada.
+         *     A remoção exige uma denúncia de publicação. Só Dono pode suspender outra conta da equipe. A própria conta e contas com cargo Dono são protegidas contra suspensão.
+         *     Uma revisão manual com resultado `UNDERAGE` aplica a mesma suspensão. `ELIGIBLE` e `INCONCLUSIVE` registram o resultado da análise.
+         *     Reenvie o mesmo identificador com o mesmo conteúdo e a mesma autoria para recuperar o resultado da medida já registrada.
+         */
+        post: operations["applyModerationAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ModerationActionType: "HIDE_CONTENT" | "REMOVE_PUBLICATION" | "SUSPEND_ACCOUNT" | "REVIEW_AGE";
+        /** @enum {string} */
+        AgeReviewOutcome: "ELIGIBLE" | "UNDERAGE" | "INCONCLUSIVE";
+        ApplyModerationAction: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "HIDE_CONTENT" | "REMOVE_PUBLICATION" | "SUSPEND_ACCOUNT";
+            reason: components["schemas"]["ReportReason"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            type: "REVIEW_AGE";
+            ageOutcome: components["schemas"]["AgeReviewOutcome"];
+            reason: components["schemas"]["ReportReason"];
+        };
+        ModerationAction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            reportId: string;
+            /** Format: uuid */
+            actorId: string;
+            /** Format: uuid */
+            subjectId: string;
+            type: components["schemas"]["ModerationActionType"];
+            /** @enum {string|null} */
+            ageOutcome: null | "ELIGIBLE" | "UNDERAGE" | "INCONCLUSIVE";
+            reason: components["schemas"]["ReportReason"];
+            changed: boolean;
+            /** Format: date-time */
+            occurredAt: string;
+        };
         /** @enum {string} */
         ReportTargetType: "PROFILE" | "PUBLICATION" | "CHAT_MESSAGE";
         ReportReason: string;
@@ -1471,12 +1531,16 @@ export interface components {
             position: number;
             /** Format: int64 */
             revision: number;
+            /** @description Nulo para mensagens excluídas ou ocultadas pela moderação. */
             text: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             editedAt: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Instante em que a mensagem ficou indisponível aos participantes.
+             */
             deletedAt: string | null;
         };
         ChatMessagePage: {
@@ -1966,6 +2030,7 @@ export interface components {
             kind: "SPOT_GROUP" | "SPOT_PLAYER" | "RECURRING_RECRUITMENT" | "RECURRING_PLAYER" | "SPOT_APPLICATION" | "RECURRING_APPLICATION" | "SPOT_INVITATION" | "RECURRING_INVITATION";
             /** @enum {string} */
             status: "ACTIVE" | "OPEN" | "FULL" | "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "CLOSED" | "EXPIRED" | "RECONFIRMATION_REQUIRED";
+            /** @description Motivo público do encerramento. Medidas internas podem aparecer como encerradas com motivo nulo. */
             closeReason: string | null;
             /** Format: uuid */
             gameId: string;
@@ -5465,6 +5530,56 @@ export interface operations {
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["ModerationForbidden"];
             404: components["responses"]["ModerationReportNotFound"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    applyModerationAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyModerationAction"];
+            };
+        };
+        responses: {
+            /** @description Medida auditada. changed indica se houve mudança no conteúdo ou no estado da conta. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationAction"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ModerationForbidden"];
+            404: components["responses"]["ModerationReportNotFound"];
+            /** @description Identificador da medida já usado com outros dados ou outra autoria na mesma denúncia. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Conflict",
+                     *       "status": 409,
+                     *       "code": "MODERATION_ACTION_ID_CONFLICT"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
             415: components["responses"]["ModerationUnsupportedMediaType"];
             500: components["responses"]["ModerationUnexpected"];
         };

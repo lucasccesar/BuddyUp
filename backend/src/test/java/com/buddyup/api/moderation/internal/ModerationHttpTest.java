@@ -68,6 +68,7 @@ class ModerationHttpTest {
 	@BeforeEach
 	void seed() throws Exception {
 		clock.setInstant(START);
+		jdbc.update("delete from buddyup.moderation_action");
 		jdbc.update("delete from buddyup.moderation_evidence_access");
 		jdbc.update("delete from buddyup.moderation_report");
 		String source = "moderation-test-" + UUID.randomUUID();
@@ -247,12 +248,201 @@ class ModerationHttpTest {
 		problem(send("GET", QUEUE + "?limit=101", null, staff), 400, "INVALID_REQUEST");
 	}
 
+	@Test
+	@DisplayName("[apply] Should Hide The Live Message And Preserve Reported Evidence - When A Moderator Acts On An Edited Message")
+	void shouldHideLiveMessageAndPreserveReportedEvidenceWhenModeratorActsOnEditedMessage() throws Exception {
+		var chat = createChat();
+		UUID report = uuid(read(send("POST", REPORTS, messageReport(chat, 1), reporter.mobile()), 201));
+		read(send("PATCH", chat.path(), Map.of("text", "Edited"), author.mobile()), 200);
+		var moderator = player("MODERATION");
+		var staff = web(moderator);
+		var request = action("HIDE_CONTENT");
+		var result = read(send("POST", actions(report), request, staff), 200);
+		assertThat(result.path("changed").asBoolean()).isTrue();
+		assertThat(result.path("subjectId").asText()).isEqualTo(author.id().toString());
+		assertThat(result.path("actorId").asText()).isEqualTo(moderator.id().toString());
+		assertThat(read(send("POST", actions(report), request, staff), 200)).isEqualTo(result);
+		var hidden = read(send("GET", chat.path(), null, reporter.mobile()), 200);
+		assertThat(hidden.path("text").isNull()).isTrue();
+		assertThat(hidden.path("deletedAt").isNull()).isFalse();
+		assertThat(hidden.path("revision").asLong()).isEqualTo(3);
+		assertThat(read(send("GET", "/v1/chats/" + chat.interactionId() + "/messages", null, author.mobile()), 200)
+				.path("items").get(0)).isEqualTo(hidden);
+		problem(send("PATCH", chat.path(), Map.of("text", "Reset hidden text"), author.mobile()), 409, "MESSAGE_DELETED");
+		problem(send("POST", REPORTS, messageReport(chat, 3), reporter.mobile()), 404, "REPORT_TARGET_NOT_FOUND");
+		var evidence = read(send("POST", evidence(report), Map.of("reason", "Review preserved content"), staff), 200);
+		assertThat(evidence.path("snapshot").path("text").asText()).isEqualTo("Original");
+		assertThat(jdbc.queryForObject("""
+				select moderation_hidden_body from buddyup.chat_message where interaction_id = ? and id = ?
+				""",
+				String.class, chat.interactionId(), chat.messageId())).isEqualTo("Edited");
+		assertThat(jdbc.queryForObject("select last_change from buddyup.chat_conversation where interaction_id = ?",
+				Long.class, chat.interactionId())).isEqualTo(3);
+		assertThat(actionsFor(report)).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("[apply] Should Hide The Public Profile Without Revoking Its Session - When A Moderator Hides A Profile")
+	void shouldHidePublicProfileWithoutRevokingItsSessionWhenModeratorHidesProfile() throws Exception {
+		UUID report = uuid(read(send("POST", REPORTS, profileReport(author.id()), reporter.mobile()), 201));
+		var staff = web(player("MODERATION"));
+		assertThat(read(send("POST", actions(report), action("HIDE_CONTENT"), staff), 200).path("changed").asBoolean()).isTrue();
+		problem(send("GET", "/v1/profiles/" + author.id(), null, reporter.mobile()), 404, "PROFILE_NOT_FOUND");
+		problem(send("GET", "/v1/profiles/" + author.id() + "/compliments", null, reporter.mobile()), 404,
+				"PROFILE_NOT_FOUND");
+		problem(send("POST", REPORTS, profileReport(author.id()), reporter.mobile()), 404, "REPORT_TARGET_NOT_FOUND");
+		read(send("GET", "/v1/profiles/me", null, author.mobile()), 200);
+		var evidence = read(send("POST", evidence(report), Map.of("reason", "Review hidden profile"), staff), 200);
+		assertThat(evidence.path("snapshot").path("bio").asText()).isEqualTo("Original bio");
+	}
+
+	@Test
+	@DisplayName("[apply] Should Withdraw A Publication And Close Its Pending Interactions - When The Report Leads To Removal")
+	void shouldWithdrawPublicationAndClosePendingInteractionsWhenReportLeadsToRemoval() throws Exception {
+		var publication = createPublication("RECURRING_RECRUITMENT");
+		UUID application = createApplication(publication);
+		var availability = createAvailability(player(null), "RECURRING_PLAYER");
+		UUID invitation = createInvitation(author, availability, "RECURRING", publication);
+		UUID posting = uuid(publication);
+		UUID report = uuid(read(send("POST", REPORTS, publicationReport(posting, publication.path("revision").asLong()),
+				reporter.mobile()), 201));
+		var staff = web(player("MODERATION"));
+		assertThat(read(send("POST", actions(report), action("REMOVE_PUBLICATION"), staff), 200)
+				.path("changed").asBoolean()).isTrue();
+		problem(send("GET", "/v1/publications/" + posting, null, reporter.mobile()), 404, "PUBLICATION_NOT_FOUND");
+		assertThat(jdbc.queryForObject("""
+				select moderation_visibility || ':' || status || ':' || close_reason
+				from buddyup.recruitment_publication where id = ?
+				""", String.class, posting)).isEqualTo("REMOVED:CLOSED:MODERATION_REMOVED");
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.matchmaking_discovery_items where id = ?",
+				Integer.class, posting)).isZero();
+		assertClosed("recruitment_application", application, "PUBLICATION_CLOSED");
+		assertClosed("recruitment_invitation", invitation, "PUBLICATION_CLOSED");
+		var activities = read(send("GET", "/v1/matchmaking/activities", null, author.mobile()), 200).path("items");
+		var removed = activities.values().stream().filter(item -> posting.equals(uuid(item))).findFirst().orElseThrow();
+		assertThat(removed.path("status").asText()).isEqualTo("CLOSED");
+		assertThat(removed.path("closeReason").isNull()).isTrue();
+		var evidence = read(send("POST", evidence(report), Map.of("reason", "Review removed publication"), staff), 200);
+		assertThat(evidence.path("snapshot").path("status").asText()).isEqualTo("OPEN");
+	}
+
+	@Test
+	@DisplayName("[apply] Should Revoke Every Session And Close Encounters - When A Moderator Suspends The Reported Account")
+	void shouldRevokeEverySessionAndCloseEncountersWhenModeratorSuspendsReportedAccount() throws Exception {
+		var nativeSession = author.mobile();
+		var browserSession = web(author);
+		var spot = createPublication("SPOT_GROUP");
+		var recurring = createPublication("RECURRING_RECRUITMENT");
+		var spotAvailability = createAvailability(author, "SPOT_PLAYER");
+		var recurringAvailability = createAvailability(author, "RECURRING_PLAYER");
+		UUID pending = createApplication(spot);
+		UUID inbound = createInvitation(reporter, spotAvailability, "SPOT", null);
+		var chat = createChat();
+		read(send("POST", "/v1/interactions/" + chat.interactionId() + "/accept", null, reporter.mobile()), 200);
+		UUID report = uuid(read(send("POST", REPORTS, messageReport(chat, 1), reporter.mobile()), 201));
+		var moderator = player("MODERATION");
+		var staff = web(moderator);
+		clock.setInstant(START.plusSeconds(120));
+		var result = read(send("POST", actions(report), action("SUSPEND_ACCOUNT"), staff), 200);
+		assertThat(result.path("changed").asBoolean()).isTrue();
+		assertThat(result.path("subjectId").asText()).isEqualTo(author.id().toString());
+		problem(send("GET", "/v1/auth/session", null, nativeSession), 401, "SESSION_REVOKED");
+		problem(send("GET", "/v1/auth/session", null, browserSession), 401, "SESSION_REVOKED");
+		problem(send("POST", "/v1/auth/login", Map.of("client", "MOBILE", "email", author.email(), "password", PASSWORD),
+				Map.of()), 401, "AUTHENTICATION_FAILED");
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.account_session where account_id = ? and revoked_at is null",
+				Integer.class, author.id())).isZero();
+		assertClosed("spot_publication", uuid(spot), "ACCOUNT_SUSPENDED");
+		assertClosed("recruitment_publication", uuid(recurring), "ACCOUNT_SUSPENDED");
+		assertClosed("spot_availability", uuid(spotAvailability), "ACCOUNT_SUSPENDED");
+		assertClosed("recruitment_availability", uuid(recurringAvailability), "ACCOUNT_SUSPENDED");
+		assertClosed("spot_application", pending, "PUBLICATION_CLOSED");
+		assertClosed("spot_invitation", inbound, "AVAILABILITY_CANCELLED");
+		problem(send("GET", "/v1/publications/" + uuid(spot), null, reporter.mobile()), 404, "PUBLICATION_NOT_FOUND");
+		assertThat(read(send("GET", chat.path(), null, reporter.mobile()), 200).path("text").asText()).isEqualTo("Original");
+		assertThat(read(send("GET", "/v1/chats/" + chat.interactionId(), null, reporter.mobile()), 200)
+				.path("writable").asBoolean()).isFalse();
+		clock.setInstant(START.plusSeconds(1920));
+		problem(send("GET", chat.path(), null, reporter.mobile()), 404, "CHAT_NOT_FOUND");
+		assertThat(jdbc.queryForObject("select changed from buddyup.moderation_action where report_id = ? and actor_id = ?",
+				Boolean.class, report, moderator.id())).isTrue();
+	}
+
+	@Test
+	@DisplayName("[apply] Should Apply A Confirmed Age Review Once - When Requests Are Retried And Permissions Are Checked")
+	void shouldApplyConfirmedAgeReviewOnceWhenRequestsAreRetriedAndPermissionsAreChecked() throws Exception {
+		UUID report = uuid(read(send("POST", REPORTS, profileReport(author.id()), reporter.mobile()), 201));
+		var moderator = player("MODERATION");
+		var staff = web(moderator);
+		var catalog = web(player("CATALOG"));
+		problem(send("POST", actions(report), action("SUSPEND_ACCOUNT"), catalog), 403, "ROLE_FORBIDDEN");
+		problem(send("POST", actions(report), action("SUSPEND_ACCOUNT"), moderator.mobile()), 403, "ROLE_FORBIDDEN");
+		problem(send("POST", actions(report), action("SUSPEND_ACCOUNT"),
+				Map.of("Origin", ORIGIN, "Cookie", staff.get("Cookie"))), 403, "CSRF_INVALID");
+		problem(send("POST", actions(report), action("REVIEW_AGE"), staff), 400, "INVALID_REQUEST");
+		problem(send("POST", actions(report), action("REMOVE_PUBLICATION"), staff), 400, "INVALID_REQUEST");
+		problem(send("POST", actions(report), Map.of("id", UUID.randomUUID(), "type", "SUSPEND_ACCOUNT",
+				"reason", "Review decision", "subjectId", reporter.id()), staff), 400, "INVALID_REQUEST");
+		problem(send("POST", actions(UUID.randomUUID()), action("HIDE_CONTENT"), staff), 404, "REPORT_NOT_FOUND");
+		assertThat(actionsFor(report)).isZero();
+		var inconclusive = Map.of("id", UUID.randomUUID(), "type", "REVIEW_AGE",
+				"ageOutcome", "INCONCLUSIVE", "reason", "Review inconclusive");
+		assertThat(read(send("POST", actions(report), inconclusive, staff), 200).path("changed").asBoolean()).isFalse();
+		read(send("GET", "/v1/auth/session", null, author.mobile()), 200);
+		var id = UUID.randomUUID();
+		var underage = Map.of("id", id, "type", "REVIEW_AGE", "ageOutcome", "UNDERAGE", "reason", "Confirmed in review");
+		var first = http.sendAsync(request("POST", actions(report), underage, staff), HttpResponse.BodyHandlers.ofString());
+		var retry = http.sendAsync(request("POST", actions(report), underage, staff), HttpResponse.BodyHandlers.ofString());
+		var decision = read(first.get(15, TimeUnit.SECONDS), 200);
+		assertThat(decision.path("changed").asBoolean()).isTrue();
+		assertThat(read(retry.get(15, TimeUnit.SECONDS), 200)).isEqualTo(decision);
+		problem(send("POST", actions(report), Map.of("id", id, "type", "SUSPEND_ACCOUNT", "reason", "Different command"),
+				staff), 409, "MODERATION_ACTION_ID_CONFLICT");
+		problem(send("GET", "/v1/auth/session", null, author.mobile()), 401, "SESSION_REVOKED");
+		assertThat(actionsFor(report)).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("[apply] Should Protect The Owner And Other Staff - When A Moderator Tries To Suspend Them")
+	void shouldProtectOwnerAndOtherStaffWhenModeratorTriesToSuspendThem() throws Exception {
+		var owner = player("OWNER");
+		var staffAccount = player("CATALOG");
+		var moderator = web(player("MODERATION"));
+		UUID ownerReport = uuid(read(send("POST", REPORTS, profileReport(owner.id()), reporter.mobile()), 201));
+		UUID staffReport = uuid(read(send("POST", REPORTS, profileReport(staffAccount.id()), reporter.mobile()), 201));
+		problem(send("POST", actions(ownerReport), action("SUSPEND_ACCOUNT"), moderator), 403, "ROLE_FORBIDDEN");
+		problem(send("POST", actions(staffReport), action("SUSPEND_ACCOUNT"), moderator), 403, "ROLE_FORBIDDEN");
+		var ownerSession = web(owner);
+		problem(send("POST", actions(ownerReport), action("SUSPEND_ACCOUNT"), ownerSession), 403, "ROLE_FORBIDDEN");
+		assertThat(read(send("POST", actions(staffReport), action("SUSPEND_ACCOUNT"), ownerSession), 200)
+				.path("changed").asBoolean()).isTrue();
+		assertThat(actionsFor(ownerReport)).isZero();
+	}
+
+	private void assertClosed(String table, UUID id, String reason) {
+		assertThat(jdbc.queryForObject("select status || ':' || close_reason from buddyup." + table + " where id = ?",
+				String.class, id)).isEqualTo("CLOSED:" + reason);
+	}
+
+	private JsonNode createAvailability(Player account, String kind) throws Exception {
+		return read(send("POST", "/v1/availabilities", Map.of("kind", kind, "gameIds", List.of(game)), account.mobile()), 201)
+				.path("items").get(0);
+	}
+
+	private UUID createInvitation(Player inviter, JsonNode availability, String kind, JsonNode publication) throws Exception {
+		var payload = publication == null ? Map.of("kind", kind, "gameId", game, "availabilityId", uuid(availability))
+				: Map.of("kind", kind, "gameId", game, "availabilityId", uuid(availability), "publicationId", uuid(publication),
+						"positionId", uuid(publication.path("positions").get(0)));
+		return uuid(read(send("POST", "/v1/invitations", payload, inviter.mobile()), 201));
+	}
+
+	private UUID createApplication(JsonNode publication) throws Exception {
+		return uuid(read(send("POST", "/v1/publications/" + uuid(publication) + "/applications",
+				Map.of("positionIds", List.of(uuid(publication.path("positions").get(0)))), reporter.mobile()), 201));
+	}
+
 	private Chat createChat() throws Exception {
-		var availability = read(send("POST", "/v1/availabilities",
-				Map.of("kind", "SPOT_PLAYER", "gameIds", List.of(game)), reporter.mobile()), 201).path("items").get(0);
-		var invitation = read(send("POST", "/v1/invitations",
-				Map.of("kind", "SPOT", "gameId", game, "availabilityId", uuid(availability)), author.mobile()), 201);
-		var interaction = uuid(invitation);
+		var interaction = createInvitation(author, createAvailability(reporter, "SPOT_PLAYER"), "SPOT", null);
 		var message = uuid(read(send("POST", "/v1/chats/" + interaction + "/messages",
 				Map.of("id", UUID.randomUUID(), "text", "Original"), author.mobile()), 201));
 		return new Chat(interaction, message);
@@ -317,6 +507,14 @@ class ModerationHttpTest {
 
 	private UUID uuid(JsonNode value) { return UUID.fromString(value.path("id").asText()); }
 	private String evidence(UUID id) { return QUEUE + "/" + id + "/evidence-accesses"; }
+	private String actions(UUID id) { return QUEUE + "/" + id + "/actions"; }
+	private Map<String, Object> action(String type) {
+		return Map.of("id", UUID.randomUUID(), "type", type, "reason", "Review decision");
+	}
+
+	private int actionsFor(UUID id) {
+		return jdbc.queryForObject("select count(*) from buddyup.moderation_action where report_id = ?", Integer.class, id);
+	}
 
 	private JsonNode read(HttpResponse<String> response, int status) {
 		assertThat(response.statusCode()).as(response.body()).isEqualTo(status);

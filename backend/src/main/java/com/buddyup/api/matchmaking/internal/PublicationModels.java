@@ -16,6 +16,8 @@ enum PublicationKind { SPOT_GROUP, RECURRING_RECRUITMENT }
 
 enum PublicationStatus { OPEN, FULL, CLOSED, EXPIRED }
 
+enum PublicationVisibility { VISIBLE, HIDDEN, REMOVED }
+
 record CreatePublication(@NotNull PublicationKind kind, @NotNull UUID gameId, @NotNull UUID modeId,
 		@NotEmpty List<@NotNull @Valid PositionInput> positions) {}
 
@@ -38,11 +40,11 @@ record PositionRequirements(List<@NotNull UUID> platformIds, List<@NotNull UUID>
 }
 
 record PublicationRow(UUID id, PublicationKind kind, UUID ownerId, UUID gameId, UUID modeId, PublicationStatus status, String closeReason,
-		long revision, OffsetDateTime createdAt, OffsetDateTime expiresAt) {
+		long revision, OffsetDateTime createdAt, OffsetDateTime expiresAt, PublicationVisibility visibility) {
 	PublicationRow effectiveAt(OffsetDateTime now) {
 		if (status == PublicationStatus.OPEN && !now.isBefore(expiresAt)) {
 			return new PublicationRow(id, kind, ownerId, gameId, modeId, PublicationStatus.EXPIRED, null,
-					revision + 1, createdAt, expiresAt);
+					revision + 1, createdAt, expiresAt, visibility);
 		}
 		return this;
 	}
@@ -61,8 +63,9 @@ record PublicationView(UUID id, PublicationKind kind, UUID ownerId, UUID gameId,
 		OffsetDateTime expiresAt) {
 	static PublicationView from(PublicationRow publication, List<PublicationPositionRow> positions) {
 		boolean open = publication.status() == PublicationStatus.OPEN;
+		String reason = "ACCOUNT_SUSPENDED".equals(publication.closeReason()) ? null : publication.closeReason();
 		return new PublicationView(publication.id(), publication.kind(), publication.ownerId(),
-				publication.gameId(), publication.modeId(), publication.status(), publication.closeReason(),
+				publication.gameId(), publication.modeId(), publication.status(), reason,
 				positions.stream().map(position -> new PublicationPositionView(position.id(), position.roleId(),
 						position.quantity(), open ? position.open() : 0, position.requirements())).toList(),
 				publication.revision(), publication.createdAt(), publication.expiresAt());

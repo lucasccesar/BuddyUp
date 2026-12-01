@@ -12,14 +12,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.chat.ChatEvidence;
+import com.buddyup.api.chat.ChatModeration;
 import com.buddyup.api.matchmaking.ChatInteractionLock;
 
 @Service
-class ChatService implements ChatEvidence {
+class ChatService implements ChatEvidence, ChatModeration {
 	private final ChatRepository chats;
 	private final ActivePlayers accounts;
 	private final ChatInteractionLock interactions;
@@ -104,6 +106,14 @@ class ChatService implements ChatEvidence {
 	@Transactional(readOnly = true)
 	public Optional<MessageSnapshot> findPreserved(UUID reporter, UUID interaction, UUID message, long revision) {
 		return chats.findPreserved(reporter, interaction, message, revision);
+	}
+
+	@Override
+	@Transactional(propagation = Propagation.MANDATORY)
+	public boolean hideMessage(UUID interactionId, UUID messageId, OffsetDateTime now) {
+		if (!chats.lockExistingConversation(interactionId) || !chats.hide(interactionId, messageId, now)) return false;
+		chats.recordChange(interactionId, now);
+		return true;
 	}
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
