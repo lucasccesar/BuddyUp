@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.catalog.CatalogProfileReferences;
+import com.buddyup.api.matchmaking.FriendActivityOpened;
 
 @Service
 class AvailabilityService {
@@ -25,17 +27,19 @@ class AvailabilityService {
 	private final ActivePlayers accounts;
 	private final CatalogProfileReferences catalog;
 	private final EncounterLifecycle lifecycle;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
 	AvailabilityService(AvailabilityRepository availabilities, InvitationRepository invitations,
 			ActivePlayers accounts, CatalogProfileReferences catalog, DiscoveryRepository discovery, EncounterLifecycle lifecycle,
-			Clock clock) {
+			ApplicationEventPublisher events, Clock clock) {
 		this.availabilities = availabilities;
 		this.discovery = discovery;
 		this.invitations = invitations;
 		this.accounts = accounts;
 		this.catalog = catalog;
 		this.lifecycle = lifecycle;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -57,6 +61,7 @@ class AvailabilityService {
 				kind, player, gameId, AvailabilityStatus.ACTIVE, null, 1, now, expiresAt)).toList();
 		if (!availabilities.insert(kind, items, games)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
 		items.forEach(item -> lifecycle.schedule(lifecycleKind, item.id(), 1, expiresAt));
+		items.forEach(item -> events.publishEvent(new FriendActivityOpened(player, null, item.id(), now, expiresAt)));
 		return new AvailabilityBatch(items);
 	}
 

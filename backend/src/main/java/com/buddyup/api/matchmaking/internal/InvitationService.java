@@ -69,7 +69,9 @@ class InvitationService implements InvitationDelivery {
 		UUID recipient = reference.playerId();
 		if (actor.equals(recipient)) throw forbidden();
 		var active = lockPlayers(actor, recipient);
-		if (!active.contains(recipient)) throw AvailabilityService.availabilityNotFound();
+		if (!active.contains(recipient) || !discovery.canView(actor, recipient)) {
+			throw AvailabilityService.availabilityNotFound();
+		}
 		var publication = publication(kind, request.publicationId(), true);
 		if (publication != null && !actor.equals(publication.ownerId())) throw forbidden();
 		var now = now();
@@ -122,7 +124,9 @@ class InvitationService implements InvitationDelivery {
 		var now = now();
 		var invite = requireVisible(actor, invitations.find(reference.kind(), id));
 		checkPending(invite, publication, now);
-		if (!active.contains(invite.inviterId())) throw conflict(invite.viewAt(now, publication));
+		if (!active.contains(invite.inviterId()) || !discovery.canView(actor, invite.inviterId())) {
+			throw conflict(invite.viewAt(now, publication));
+		}
 		var eligible = checkEligibility(invite.gameId(), actor, publication, invite.positionId(), now);
 		var warnings = List.<String>of();
 		if (publication != null) {

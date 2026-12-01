@@ -22,6 +22,7 @@ import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 import com.buddyup.api.matchmaking.ConnectionAccepted;
+import com.buddyup.api.social.PlayerBlocks;
 
 @Service
 class ApplicationService {
@@ -32,11 +33,12 @@ class ApplicationService {
 	private final MatchmakingProfiles profiles;
 	private final MatchmakingCatalog catalog;
 	private final ApplicationEventPublisher events;
+	private final PlayerBlocks blocks;
 	private final Clock clock;
 
 	ApplicationService(ApplicationRepository applications, PublicationRepository publications,
 			PublicationRules rules, ActivePlayers accounts, MatchmakingProfiles profiles, MatchmakingCatalog catalog,
-			ApplicationEventPublisher events, Clock clock) {
+			ApplicationEventPublisher events, PlayerBlocks blocks, Clock clock) {
 		this.applications = applications;
 		this.publications = publications;
 		this.rules = rules;
@@ -44,6 +46,7 @@ class ApplicationService {
 		this.profiles = profiles;
 		this.catalog = catalog;
 		this.events = events;
+		this.blocks = blocks;
 		this.clock = clock;
 	}
 
@@ -55,6 +58,9 @@ class ApplicationService {
 		if (reference == null) reference = publication(PublicationKind.RECURRING_RECRUITMENT, publicationId, false);
 		if (reference.ownerId().equals(actor)) throw forbidden();
 		lockParticipants(actor, reference.ownerId(), true);
+		if (blocks.blockedBetween(actor, reference.ownerId())) {
+			throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
+		}
 		var locked = publication(reference.kind(), publicationId, true);
 		var now = now();
 		var current = locked.effectiveAt(now);
@@ -102,6 +108,7 @@ class ApplicationService {
 		var positions = publications.positions(current);
 		if ("SLOT_FILLED".equals(app.closeReason())) throw PublicationFailure.slotUnavailable(current, positions);
 		requireStatus(app, current, now, InteractionStatus.PENDING);
+		requireUnblocked(actor, app.applicantId());
 		var eligible = eligiblePosition(current, app, positions, now);
 		applications.accept(app, eligible.position().id(), now);
 		occupyPosition(current, positions, eligible.position(), eligible.mode(), now);
@@ -122,6 +129,7 @@ class ApplicationService {
 		var current = locked.effectiveAt(now);
 		var app = application(reference.kind(), id);
 		requireStatus(app, current, now, InteractionStatus.RECONFIRMATION_REQUIRED);
+		requireUnblocked(actor, current.ownerId());
 		eligiblePosition(current, app, publications.positions(current), now);
 		applications.reconfirm(id);
 		return application(reference.kind(), id).viewAt(current, now);
@@ -224,6 +232,10 @@ class ApplicationService {
 		var active = accounts.lockActivePlayers(actor, other);
 		if (!active.contains(actor)) throw new PublicationFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED");
 		if (requireOther && !active.contains(other)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
+	}
+
+	private void requireUnblocked(UUID actor, UUID other) {
+		if (blocks.blockedBetween(actor, other)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
 	}
 
 	private PublicationFailure forbidden() {

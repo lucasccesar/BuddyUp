@@ -135,7 +135,7 @@ class SpotDepartureService {
 	}
 
 	private void requestReconfirmation(PublicationRow publication, Mode mode, OffsetDateTime now) {
-		var candidates = applications.closedForFilledSlot(publication.id());
+		var candidates = applications.closedForFilledSlot(publication.id(), publication.ownerId());
 		var actors = candidates.stream().map(PendingApplication::applicantId).collect(Collectors.toSet());
 		var active = accounts.activePlayers(actors);
 		if (active.isEmpty()) return;

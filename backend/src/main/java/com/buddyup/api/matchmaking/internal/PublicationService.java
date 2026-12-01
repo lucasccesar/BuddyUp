@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -20,6 +21,7 @@ import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.accounts.MatchmakingProfiles;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
+import com.buddyup.api.matchmaking.FriendActivityOpened;
 import com.buddyup.api.matchmaking.PublicationModeration;
 
 @Service
@@ -32,11 +34,12 @@ class PublicationService implements PublicationModeration {
 	private final MatchmakingProfiles profiles;
 	private final ActivePlayers accounts;
 	private final EncounterLifecycle lifecycle;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
 	PublicationService(PublicationRepository repository, InvitationRepository invitations, PublicationRules rules,
 			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, DiscoveryRepository discovery,
-			EncounterLifecycle lifecycle, Clock clock) {
+			EncounterLifecycle lifecycle, ApplicationEventPublisher events, Clock clock) {
 		this.repository = repository;
 		this.discovery = discovery;
 		this.invitations = invitations;
@@ -45,6 +48,7 @@ class PublicationService implements PublicationModeration {
 		this.profiles = profiles;
 		this.accounts = accounts;
 		this.lifecycle = lifecycle;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -67,6 +71,7 @@ class PublicationService implements PublicationModeration {
 		}
 		savePositions(kind, id, positions);
 		lifecycle.schedule(lifecycleKind, id, 1, expiresAt);
+		events.publishEvent(new FriendActivityOpened(ownerId, id, null, now, expiresAt));
 		return PublicationView.from(repository.find(kind, id, false), positions);
 	}
 

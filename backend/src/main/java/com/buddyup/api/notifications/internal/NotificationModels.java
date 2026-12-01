@@ -13,7 +13,7 @@ import jakarta.validation.constraints.Size;
 
 enum NoticeKind {
 	INVITATION_RECEIVED, PARTICIPANT_REMOVED, APPLICATION_RECONFIRMATION_REQUIRED,
-	PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER
+	PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER, FRIEND_ACTIVITY_OPENED
 }
 
 record NoticeItem(UUID id, NoticeKind kind, UUID interactionId, UUID publicationId, UUID availabilityId,
@@ -28,7 +28,9 @@ record NoticePage(List<NoticeItem> items, String nextCursor) {}
 record StoredNotice(UUID accountId, NoticeItem item, OffsetDateTime emailSentAt) {}
 
 record NoticePreference(NoticeKind kind, boolean pushEnabled, boolean emailEnabled) {
-	static NoticePreference defaults(NoticeKind kind) { return new NoticePreference(kind, true, false); }
+	static NoticePreference defaults(NoticeKind kind) {
+		return new NoticePreference(kind, kind != NoticeKind.FRIEND_ACTIVITY_OPENED, false);
+	}
 }
 
 record UpdateNoticePreference(@NotNull Boolean pushEnabled, @NotNull Boolean emailEnabled) {}

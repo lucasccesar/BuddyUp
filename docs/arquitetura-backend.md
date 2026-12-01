@@ -63,6 +63,10 @@ A migração `V9__create_friendships.sql` vincula um pedido a duas contas. O Pos
 
 O módulo `social` usa `ActivePlayers` para bloquear as contas ativas em ordem de ID dentro da transação. Os comandos de transição bloqueiam o pedido depois das contas e verificam o estado antes de gravar, para que aceite, recusa e cancelamento concorrentes não se sobrescrevam. As regras de visibilidade e transição estão no [guia de amizades](amizades.md).
 
+O comando de bloqueio adquire as duas contas com `FOR NO KEY UPDATE` na mesma ordem usada por convites e pelos demais comandos do par. O módulo Social grava `account_block` e atualiza a amizade. Encontros recebe `PlayerBlocked` na mesma transação e encerra apenas candidaturas e convites pendentes do par. A V23 indexa essas buscas e reaproveita a projeção bilateral de bloqueios da V14.
+
+Encontros publica `FriendActivityOpened` na criação. Notificações grava a caixa dos amigos em lote usando a projeção de amizades aceitas. O aviso guarda o ID do vínculo e usa a chave única por destinatário, tipo, recurso e ciclo inicial. As preferências e os dispositivos da audiência são consultados em lote. A entrega revalida o vínculo e a atividade antes do envio.
+
 ### Disponibilidade e convites pontuais
 
 A migração `V10__create_spot_availabilities_and_invitations.sql` liga cada item a uma conta e a um jogo do catálogo. O índice único parcial mantém um item ativo por conta e jogo. O convite referencia a conta que declarou a disponibilidade e, quando vinculado a uma vaga, a posição da mesma publicação. Índices parciais localizam convites pendentes por destinatário, disponibilidade e publicação.

@@ -33,7 +33,8 @@ class MatchmakingActivityRepository {
 			select a.id, '%2$s' as kind,
 			       case when a.status in ('PENDING', 'RECONFIRMATION_REQUIRED') and deadline.expires_at <= :now
 			            then 'EXPIRED' else a.status end as status,
-			       a.close_reason, p.source_catalog, p.game_id, a.created_at, deadline.expires_at,
+			       nullif(a.close_reason, 'PLAYER_BLOCKED') as close_reason,
+			       p.source_catalog, p.game_id, a.created_at, deadline.expires_at,
 			       case when a.status = 'ACCEPTED' then coalesce(a.accepted_at, a.created_at)
 			            when a.status in ('CLOSED', 'DECLINED', 'CANCELLED') then coalesce(a.closed_at, least(deadline.expires_at, :now))
 			            when a.status = 'EXPIRED' or deadline.expires_at <= :now then deadline.expires_at end as finished_at
@@ -52,7 +53,8 @@ class MatchmakingActivityRepository {
 			select i.id, '%2$s' as kind,
 			       case when linked.finished_at is not null then 'CLOSED'
 			            when i.status = 'PENDING' and i.expires_at <= :now then 'EXPIRED' else i.status end as status,
-			       case when linked.finished_at is not null then 'PUBLICATION_CLOSED' else i.close_reason end as close_reason,
+			       case when linked.finished_at is not null then 'PUBLICATION_CLOSED'
+			            else nullif(i.close_reason, 'PLAYER_BLOCKED') end as close_reason,
 			       a.source_catalog, a.game_id, i.created_at, i.expires_at,
 			       case when i.status = 'ACCEPTED' then i.accepted_at
 			            when i.status in ('CLOSED', 'DECLINED', 'CANCELLED') then coalesce(i.closed_at, least(i.expires_at, :now))

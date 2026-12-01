@@ -16,6 +16,7 @@ import com.buddyup.api.matchmaking.ConnectionAccepted;
 import com.buddyup.api.matchmaking.MatchmakingConnections;
 import com.buddyup.api.notifications.ActivityNotices;
 import com.buddyup.api.notifications.ActivityNotices.Notice;
+import com.buddyup.api.social.PlayerBlocks;
 import com.buddyup.api.tasks.TaskHandler;
 import com.buddyup.api.tasks.TaskOrigin;
 import com.buddyup.api.tasks.TaskQueue;
@@ -30,6 +31,7 @@ class ComplimentReminder implements TaskHandler {
 
 	private final MatchmakingConnections connections;
 	private final ActivePlayers accounts;
+	private final PlayerBlocks blocks;
 	private final CatalogProfileReferences catalog;
 	private final ComplimentRepository compliments;
 	private final ActivityNotices notices;
@@ -38,9 +40,11 @@ class ComplimentReminder implements TaskHandler {
 	private final Clock clock;
 
 	ComplimentReminder(MatchmakingConnections connections, ActivePlayers accounts, CatalogProfileReferences catalog,
-			ComplimentRepository compliments, ActivityNotices notices, TaskQueue tasks, ObjectMapper json, Clock clock) {
+			ComplimentRepository compliments, ActivityNotices notices, PlayerBlocks blocks,
+			TaskQueue tasks, ObjectMapper json, Clock clock) {
 		this.connections = connections;
 		this.accounts = accounts;
+		this.blocks = blocks;
 		this.catalog = catalog;
 		this.compliments = compliments;
 		this.notices = notices;
@@ -70,7 +74,7 @@ class ComplimentReminder implements TaskHandler {
 		var reference = connections.findConnection(id).orElse(null);
 		if (reference == null || !RecognitionWindow.isReminderDue(reference, OffsetDateTime.now(clock))) return;
 		var active = accounts.lockActivePlayersForUpdate(reference.initiatorId(), reference.recipientId());
-		if (active.size() != 2) return;
+		if (active.size() != 2 || blocks.blockedBetween(reference.initiatorId(), reference.recipientId())) return;
 		var current = connections.findConnection(id).orElse(null);
 		var now = OffsetDateTime.now(clock);
 		if (current == null || !RecognitionWindow.isReminderDue(current, now)) return;

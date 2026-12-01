@@ -20,6 +20,10 @@ final class FriendshipFailure extends RuntimeException {
 		return new FriendshipFailure(HttpStatus.NOT_FOUND, "FRIENDSHIP_NOT_FOUND");
 	}
 
+	static FriendshipFailure recipientNotFound() {
+		return new FriendshipFailure(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND");
+	}
+
 	static FriendshipFailure forbidden() {
 		return new FriendshipFailure(HttpStatus.FORBIDDEN, "FRIENDSHIP_FORBIDDEN");
 	}
