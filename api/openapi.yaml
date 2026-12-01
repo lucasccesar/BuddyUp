@@ -981,8 +981,10 @@ paths:
       operationId: removeOwnGameProfile
       summary: Remover dados próprios de um jogo
       description: >-
-        Remove plataformas, funções e métricas do jogo. O encerramento das interações
-        afetadas será integrado pela issue ESP-08.
+        Remove plataformas, funções e métricas do jogo. Encerra as publicações
+        abertas ou lotadas e as disponibilidades ativas da pessoa naquele jogo.
+        Candidaturas e convites pendentes afetados recebem GAME_REMOVED.
+        Os aceites continuam disponíveis no histórico.
       security:
         - webSession: []
           csrfToken: []
@@ -1267,8 +1269,11 @@ paths:
       tags: [Matchmaking]
       operationId: renewPublication
       summary: Renovar anúncio recorrente próprio
-      x-buddyup-implementation: planned
-      description: Soma 7 dias ao vencimento atual e preserva o tempo restante.
+      x-buddyup-implementation: implemented
+      description: >-
+        Cada confirmação de uma publicação recorrente aberta soma 7 dias ao vencimento atual.
+        Candidaturas pendentes ligadas a esse vencimento acompanham a renovação.
+        Convites enviados mantêm seu prazo. O lembrete do novo ciclo é agendado para 24 horas antes do vencimento.
       security:
         - webSession: []
           csrfToken: []
@@ -1279,10 +1284,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Publication' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/publications/{publicationId}/reopen:
     parameters:
       - $ref: '#/components/parameters/PublicationId'
@@ -1544,10 +1552,11 @@ paths:
       tags: [Matchmaking]
       operationId: renewAvailability
       summary: Confirmar e renovar disponibilidade própria
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
       description: >-
-        Soma 20 minutos ou 7 dias ao vencimento atual, conforme o fluxo,
-        preservando o tempo restante. Um job do ciclo anterior não encerra o item renovado.
+        Cada confirmação de um item ativo soma 20 minutos ou 7 dias ao vencimento atual, conforme o fluxo.
+        O novo ciclo recebe um lembrete 5 minutos ou 24 horas antes do vencimento.
+        Convites enviados mantêm seu prazo.
       security:
         - webSession: []
           csrfToken: []
@@ -1558,10 +1567,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Availability' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/invitations:
     post:
       tags: [Matchmaking]

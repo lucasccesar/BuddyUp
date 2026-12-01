@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.buddyup.api.matchmaking.EncounterDeadlineReminder;
 import com.buddyup.api.matchmaking.SpotActivityNoticeRequested;
 import com.buddyup.api.notifications.ActivityNotices;
 
@@ -24,6 +25,20 @@ class ActivityNoticeRepository implements ActivityNotices {
 	void recordSpotNotice(SpotActivityNoticeRequested notice) {
 		record(new Notice(notice.recipientId(), notice.kind().name(), notice.interactionId(), notice.publicationId(),
 				notice.publicationRevision(), notice.occurredAt(), notice.actionableUntil()));
+	}
+
+	@EventListener
+	@Transactional(propagation = Propagation.MANDATORY)
+	void recordEncounterReminder(EncounterDeadlineReminder reminder) {
+		jdbc.update("""
+				insert into buddyup.activity_notice
+				    (id, recipient_id, kind, publication_id, availability_id, publication_revision,
+				     lifecycle_cycle, created_at, actionable_until)
+				values (?, ?, ?, ?, ?, 0, ?, ?, ?)
+				on conflict do nothing
+				""", UUID.randomUUID(), reminder.ownerId(), reminder.publication() ? "PUBLICATION_EXPIRING" : "AVAILABILITY_EXPIRING",
+				reminder.publication() ? reminder.resourceId() : null, reminder.publication() ? null : reminder.resourceId(),
+				reminder.cycle(), reminder.occurredAt(), reminder.expiresAt());
 	}
 
 	@Override

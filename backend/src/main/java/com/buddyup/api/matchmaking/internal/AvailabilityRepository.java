@@ -29,7 +29,11 @@ class AvailabilityRepository {
 	}
 
 	Availability find(AvailabilityKind kind, UUID id) {
-		return jdbc.query(select(kind) + "where id = ?", AvailabilityRepository::row, id)
+		return find(kind, id, false);
+	}
+
+	Availability find(AvailabilityKind kind, UUID id, boolean lock) {
+		return jdbc.query(select(kind) + "where id = ?" + (lock ? " for update" : ""), AvailabilityRepository::row, id)
 				.stream().findFirst().orElse(null);
 	}
 
@@ -45,6 +49,20 @@ class AvailabilityRepository {
 				update %s set status = 'EXPIRED', revision = revision + 1
 				where player_id = ? and status = 'ACTIVE' and expires_at <= ?
 				""".formatted(table(kind)), player, now);
+	}
+
+	void expire(AvailabilityKind kind, UUID id, long cycle, OffsetDateTime now) {
+		jdbc.update("""
+				update %s set status = 'EXPIRED', revision = revision + 1
+				where id = ? and lifecycle_cycle = ? and status = 'ACTIVE' and expires_at <= ?
+				""".formatted(table(kind)), id, cycle, now);
+	}
+
+	long renew(Availability item, OffsetDateTime expiresAt) {
+		return jdbc.queryForObject("""
+				update %s set expires_at = ?, revision = revision + 1, lifecycle_cycle = lifecycle_cycle + 1
+				where id = ? returning lifecycle_cycle
+				""".formatted(table(item.kind())), Long.class, expiresAt, item.id());
 	}
 
 	boolean insert(AvailabilityKind kind, List<Availability> items, Map<UUID, Game> games) {

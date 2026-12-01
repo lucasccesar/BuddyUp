@@ -18,23 +18,24 @@ import com.buddyup.api.catalog.CatalogProfileReferences;
 
 @Service
 class AvailabilityService {
-	private static final int SPOT_LIFETIME_MINUTES = 20;
-	private static final int RECURRING_LIFETIME_DAYS = 7;
 	private static final int RECENT_DAYS = 7;
 	private final AvailabilityRepository availabilities;
 	private final DiscoveryRepository discovery;
 	private final InvitationRepository invitations;
 	private final ActivePlayers accounts;
 	private final CatalogProfileReferences catalog;
+	private final EncounterLifecycle lifecycle;
 	private final Clock clock;
 
 	AvailabilityService(AvailabilityRepository availabilities, InvitationRepository invitations,
-			ActivePlayers accounts, CatalogProfileReferences catalog, DiscoveryRepository discovery, Clock clock) {
+			ActivePlayers accounts, CatalogProfileReferences catalog, DiscoveryRepository discovery, EncounterLifecycle lifecycle,
+			Clock clock) {
 		this.availabilities = availabilities;
 		this.discovery = discovery;
 		this.invitations = invitations;
 		this.accounts = accounts;
 		this.catalog = catalog;
+		this.lifecycle = lifecycle;
 		this.clock = clock;
 	}
 
@@ -49,12 +50,13 @@ class AvailabilityService {
 		if (games.size() != ids.size()) throw PublicationFailure.invalid();
 		var now = now();
 		var kind = request.kind();
-		var expiresAt = kind == AvailabilityKind.SPOT_PLAYER ? now.plusMinutes(SPOT_LIFETIME_MINUTES)
-				: now.plusDays(RECURRING_LIFETIME_DAYS);
+		var lifecycleKind = EncounterLifecycle.Kind.valueOf(kind.name());
+		var expiresAt = now.plus(lifecycleKind.duration);
 		availabilities.expirePrevious(kind, player, now);
 		var items = request.gameIds().stream().map(gameId -> new Availability(UUID.randomUUID(),
 				kind, player, gameId, AvailabilityStatus.ACTIVE, null, 1, now, expiresAt)).toList();
 		if (!availabilities.insert(kind, items, games)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
+		items.forEach(item -> lifecycle.schedule(lifecycleKind, item.id(), 1, expiresAt));
 		return new AvailabilityBatch(items);
 	}
 
@@ -76,12 +78,28 @@ class AvailabilityService {
 		var reference = find(id);
 		if (!reference.playerId().equals(player)) throw new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
 		lockPlayer(player);
+		var locked = availabilities.find(reference.kind(), id, true);
 		var now = now();
-		var item = availabilities.find(reference.kind(), id).effectiveAt(now);
+		var item = locked.effectiveAt(now);
 		if ("PLAYER_CANCELLED".equals(item.closeReason())) return item;
 		if (item.status() != AvailabilityStatus.ACTIVE) throw availabilityConflict(item);
 		availabilities.cancel(item, now);
 		invitations.closeForCancellation(item, now);
+		return availabilities.find(item.kind(), id);
+	}
+
+	@Transactional
+	Availability renewAvailability(UUID player, UUID id) {
+		var reference = find(id);
+		if (!reference.playerId().equals(player)) throw new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
+		lockPlayer(player);
+		var item = availabilities.find(reference.kind(), id, true).effectiveAt(now());
+		if (item.status() != AvailabilityStatus.ACTIVE) throw availabilityConflict(item);
+		if (catalog.game(item.gameId()).isEmpty()) throw PublicationFailure.incompatible();
+		var kind = EncounterLifecycle.Kind.valueOf(item.kind().name());
+		var expiresAt = item.expiresAt().plus(kind.duration);
+		var cycle = availabilities.renew(item, expiresAt);
+		lifecycle.schedule(kind, item.id(), cycle, expiresAt);
 		return availabilities.find(item.kind(), id);
 	}
 

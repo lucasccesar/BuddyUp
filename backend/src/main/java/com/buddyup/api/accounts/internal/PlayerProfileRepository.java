@@ -161,16 +161,6 @@ class PlayerProfileRepository {
 		return ids.isEmpty() ? null : ids.getFirst();
 	}
 
-	UUID existingGame(UUID playerId, UUID publicGameId) {
-		var ids = jdbc.query("""
-				select id from buddyup.player_game_profile
-				where account_id = ?
-				and md5(jsonb_build_array('games', source_catalog, game_id)::text)::uuid = ?
-				for update
-				""", (row, number) -> row.getObject(1, UUID.class), playerId, publicGameId);
-		return ids.isEmpty() ? null : ids.getFirst();
-	}
-
 	void createGame(UUID id, UUID playerId, Game game, OffsetDateTime now) {
 		jdbc.update("""
 				insert into buddyup.player_game_profile
@@ -215,8 +205,13 @@ class PlayerProfileRepository {
 		jdbc.update("update buddyup.player_game_profile set updated_at = ? where id = ?", now, profileId);
 	}
 
-	void deleteGame(UUID profileId) {
-		jdbc.update("delete from buddyup.player_game_profile where id = ?", profileId);
+	Game deleteGame(UUID playerId, UUID publicGameId) {
+		return jdbc.query("""
+				delete from buddyup.player_game_profile where account_id = ?
+				and md5(jsonb_build_array('games', source_catalog, game_id)::text)::uuid = ?
+				returning source_catalog, game_id
+				""", (row, index) -> new Game(row.getString("source_catalog"), row.getObject("game_id", UUID.class)),
+				playerId, publicGameId).stream().findFirst().orElse(null);
 	}
 
 	private UUID publicId(String type, String source, UUID rawId) {

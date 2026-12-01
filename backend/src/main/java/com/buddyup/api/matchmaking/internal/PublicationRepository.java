@@ -32,15 +32,43 @@ class PublicationRepository {
 	}
 
 	void expirePrevious(PublicationKind kind, UUID ownerId, Mode mode, OffsetDateTime now) {
+		expireOpen(kind, "owner_id = ? and source_catalog = ? and game_id = ? and expires_at <= ?",
+				ownerId, mode.sourceCatalog(), mode.rawGameId(), now);
+	}
+
+	void expire(PublicationKind kind, UUID id, long cycle, OffsetDateTime now) {
+		expireOpen(kind, "id = ? and lifecycle_cycle = ? and expires_at <= ?", id, cycle, now);
+	}
+
+	void expire(PublicationRow publication, OffsetDateTime now) {
+		expireOpen(publication.kind(), "id = ? and expires_at <= ?", publication.id(), now);
+	}
+
+	private void expireOpen(PublicationKind kind, String filter, Object... parameters) {
 		jdbc.update("""
 				with expired as (
 				    update %1$s_publication set status = 'EXPIRED', revision = revision + 1, finished_at = expires_at
-				    where owner_id = ? and source_catalog = ? and game_id = ? and status = 'OPEN' and expires_at <= ?
-				    returning id
+				    where status = 'OPEN' and %2$s returning id, expires_at
+				), pending_applications as (
+				    select a.id, expired.expires_at from %1$s_application a
+				    join expired on a.publication_id = expired.id
+				    where a.status in ('PENDING', 'RECONFIRMATION_REQUIRED')
+				    order by a.id for update of a
+				), expired_applications as (
+				    update %1$s_application application
+				    set status = 'EXPIRED', expires_at = least(application.expires_at, pending_applications.expires_at)
+				    from pending_applications where application.id = pending_applications.id
+				), pending_invitations as (
+				    select i.id, expired.expires_at from %1$s_invitation i
+				    join expired on i.publication_id = expired.id where i.status = 'PENDING'
+				    order by i.id for update of i
 				)
-				update %1$s_application set status = 'EXPIRED'
-				where publication_id in (select id from expired) and status in ('PENDING', 'RECONFIRMATION_REQUIRED')
-				""".formatted(prefix(kind)), ownerId, mode.sourceCatalog(), mode.rawGameId(), now);
+				update %1$s_invitation invitation
+				set status = case when invitation.expires_at > pending_invitations.expires_at then 'CLOSED' else 'EXPIRED' end,
+				    close_reason = case when invitation.expires_at > pending_invitations.expires_at then 'PUBLICATION_CLOSED' end,
+				    closed_at = case when invitation.expires_at > pending_invitations.expires_at then pending_invitations.expires_at end
+				from pending_invitations where invitation.id = pending_invitations.id
+				""".formatted(prefix(kind), filter), parameters);
 	}
 
 	boolean insert(PublicationKind kind, UUID id, UUID ownerId, Mode mode, OffsetDateTime createdAt, OffsetDateTime expiresAt) {
@@ -161,11 +189,25 @@ class PublicationRepository {
 				""".formatted(prefix(kind)), Boolean.class, owner, mode.sourceCatalog(), mode.rawGameId()));
 	}
 
-	void reopen(PublicationRow publication, OffsetDateTime expiresAt) {
+	long reopen(PublicationRow publication, OffsetDateTime expiresAt) {
+		return jdbc.queryForObject("""
+				update %s_publication set status = 'OPEN', close_reason = null, expires_at = ?, revision = ?,
+				    finished_at = null, lifecycle_cycle = lifecycle_cycle + 1
+				where id = ? returning lifecycle_cycle
+				""".formatted(prefix(publication.kind())), Long.class, expiresAt, publication.revision() + 1, publication.id());
+	}
+
+	long renew(PublicationRow publication, OffsetDateTime expiresAt) {
+		var prefix = prefix(publication.kind());
+		var cycle = jdbc.queryForObject("""
+				update %s_publication set expires_at = ?, revision = revision + 1, lifecycle_cycle = lifecycle_cycle + 1
+				where id = ? returning lifecycle_cycle
+				""".formatted(prefix), Long.class, expiresAt, publication.id());
 		jdbc.update("""
-				update %s_publication set status = 'OPEN', close_reason = null, expires_at = ?, revision = ?, finished_at = null
-				where id = ?
-				""".formatted(prefix(publication.kind())), expiresAt, publication.revision() + 1, publication.id());
+				update %s_application set expires_at = ?
+				where publication_id = ? and status = 'PENDING' and expires_at = ?
+				""".formatted(prefix), expiresAt, publication.id(), publication.expiresAt());
+		return cycle;
 	}
 
 	void releasePosition(PublicationRow publication, UUID positionId) {

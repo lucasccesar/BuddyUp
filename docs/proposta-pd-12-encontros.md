@@ -28,7 +28,7 @@ Uma publicação usa `modeId` ativo e posições vinculadas ao modo. Para modos 
 
 `InvitationService` exige que o prazo da disponibilidade esteja vigente ao criar o convite. O convite direto verifica o jogo e o convite com vaga verifica a publicação do remetente e sua posição. O destinatário pode aceitar ou recusar, e o remetente pode cancelar. O aceite encerra os itens de disponibilidade ainda ativos e os outros convites pontuais pendentes do destinatário, inclusive de outros jogos. Um convite com vaga também ocupa a posição na mesma transação. Encerrar a publicação fecha os convites vinculados e preserva os diretos.
 
-Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indicadas como disponíveis no [OpenAPI](../api/openapi.yaml). Comandos do site usam cookie e CSRF, e comandos do app usam sessão nativa. O contrato das rotas já usadas pelas versões instaladas foi preservado. Lembretes e renovação pertencem à #37. O chat do convite depende da entrega da #49.
+Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indicadas como disponíveis no [OpenAPI](../api/openapi.yaml). Comandos do site usam cookie e CSRF, e comandos do app usam sessão nativa. O chat do convite depende da entrega da #49.
 
 ### Dependência do catálogo e do perfil
 
@@ -37,7 +37,7 @@ Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indic
 | Publicar/editar | Jogo e modo ativos; função, plataforma, servidor e tamanho vinculados ao modo | Referência inexistente ou desativada rejeitada; incompatibilidade explícita bloqueia. |
 | Candidatar ou convidar | Pessoa, jogo, posição e requisitos informados; bloqueios entre pessoas verificados no servidor | Sem opção compatível, `422 INCOMPATIBLE_REQUIREMENTS`; dado não verificável aparece como aviso. |
 | Aceitar | Reconsultar catálogo, perfil, posição livre, bloqueios, prazo e estado de ambas as partes na mesma transação | Um aceite concorrente recebe `409 SLOT_UNAVAILABLE`; incompatibilidade comprovada recebe `422`. |
-| Desativar modo ou remover jogo do perfil | Não aceitar novos comandos para a referência desativada; publicar evento para encerramento dos recursos afetados | O encerramento das publicações e interações será implementado em [ESP-08 / #37](https://github.com/lucasccesar/BuddyUp/issues/37) e na integração com [CAT-03 / #23](https://github.com/lucasccesar/BuddyUp/issues/23). |
+| Desativar modo ou remover jogo do perfil | Publicar evento para encerramento dos recursos afetados | A [#23](https://github.com/lucasccesar/BuddyUp/issues/23) integra a desativação do modo. A [#37](https://github.com/lucasccesar/BuddyUp/issues/37) integra a remoção do jogo do perfil. |
 
 O cadastro dos dados de jogo da pessoa pertence à [PERF-01 / #26](https://github.com/lucasccesar/BuddyUp/issues/26). A API de elegibilidade da #22 retorna `UNVERIFIED` com `canProceed: true` para rank ausente e regras textuais que não consegue conferir. A proposta mantém esse comportamento ao criar e aceitar interações; uma incompatibilidade comprovada continua bloqueando.
 
@@ -111,7 +111,7 @@ A #35 aplica RF-017 em `PublicationService` e `ApplicationService`. Cada autor p
 
 A candidatura pode apontar para várias posições do anúncio, com pelo menos uma livre e compatível. No aceite, o servidor revalida catálogo e perfil e usa a primeira posição livre e compatível na ordem do anúncio. Candidaturas afetadas que ainda têm outra posição livre e compatível continuam pendentes. Se o perfil mudou e perdeu a compatibilidade, a API encerra a candidatura com `REQUIREMENTS_CHANGED` e responde `422`. Informação ausente que permite continuar aparece em `warnings` na resposta do aceite.
 
-O autor pode reabrir um anúncio vencido ou encerrado por ele que ainda tenha vaga. O novo prazo é de sete dias a partir da reabertura. Posições ocupadas mantêm o vínculo com quem foi aceito e as candidaturas do período anterior guardam o estado final. A renovação antes do vencimento pertence à #37. A implementação da conversa vinculada pertence à #49.
+O autor pode reabrir um anúncio vencido ou encerrado por ele que ainda tenha vaga. O novo prazo é de sete dias a partir da reabertura. Posições ocupadas mantêm o vínculo com quem foi aceito e as candidaturas do período anterior guardam o estado final. A implementação da conversa vinculada pertence à #49.
 
 O site e o app usam os mesmos campos nos dois tipos de anúncio. Os avisos do aceite são opcionais, e os clientes existentes podem continuar usando `id` e `status`. Consulte o [OpenAPI](../api/openapi.yaml).
 
@@ -122,6 +122,16 @@ A #36 aplica RF-018 em `AvailabilityService` e `InvitationService`. A disponibil
 O aceite ocupa a posição, encerra a busca recorrente ativa e fecha os demais convites recorrentes pendentes daquele jogo na mesma transação. O filtro inclui convites feitos em ciclos anteriores de disponibilidade. Outros jogos e a busca para jogar agora seguem ativos conforme seus próprios prazos. Quando a posição fica lotada, candidaturas com outra posição compatível continuam pendentes.
 
 O site e o app podem usar `RECURRING_PLAYER` e `RECURRING_INVITATION` nas operações existentes. As versões instaladas continuam usando os campos já contratados para os convites pontuais. A implementação do chat pertence à #49. Consulte o [OpenAPI](../api/openapi.yaml).
+
+### Lembretes, renovação e expiração no backend
+
+A #37 aplica RF-008 e RF-019. `EncounterLifecycle` agenda um lembrete por ciclo, cinco minutos antes do vencimento nos fluxos pontuais e 24 horas antes nos recorrentes. No horário, o servidor registra um aviso interno se o recurso e a conta ainda estiverem ativos. A caixa de avisos e sua entrega pertencem à #46.
+
+O próprio jogador pode renovar uma disponibilidade ativa, somando 20 minutos ou sete dias ao vencimento atual. O autor de um anúncio recorrente aberto pode somar sete dias ao vencimento atual. Candidaturas pendentes com aquele mesmo vencimento acompanham o anúncio. Cada convite expira no prazo que recebeu ao ser enviado. A renovação e a reabertura iniciam um novo ciclo.
+
+Ao vencer, uma publicação aberta ou uma disponibilidade ativa passa a `EXPIRED`. Candidaturas pendentes expiram junto da publicação. Um convite vinculado cuja publicação vence primeiro recebe `PUBLICATION_CLOSED` no instante do vencimento dela. O vencimento da disponibilidade permite aceitar convites ainda válidos.
+
+Remover um jogo do perfil encerra as publicações abertas ou lotadas, as disponibilidades ativas e os pedidos pendentes da pessoa naquele jogo com `GAME_REMOVED`. Também encerra pedidos pendentes vinculados às publicações dela. Os aceites continuam no histórico. O site e o app podem chamar as rotas de renovação do [OpenAPI](../api/openapi.yaml) com os mesmos formatos de autenticação usados nos demais comandos.
 
 ### Home, descoberta e atividades no backend
 

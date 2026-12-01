@@ -35,7 +35,7 @@ A migração `V8__create_staff_roles_and_audit.sql` cria os vínculos de cargo p
 
 A migração `V7__create_spot_publications.sql` liga publicação a conta e modo do catálogo. As posições preservam os IDs usados pelas candidaturas e guardam os requisitos de cada publicação. Uma posição removida da edição deixa de aparecer na publicação e mantém seu vínculo histórico. Modos referenciados devem permanecer no catálogo para preservar esse histórico.
 
-O PostgreSQL garante uma publicação `OPEN` por autor e jogo com um índice único parcial. Consultas e comandos avaliam `expiresAt` mesmo antes de gravar `EXPIRED`. Ao criar uma nova publicação, o serviço grava a expiração da publicação anterior vencida na mesma transação. A expiração em segundo plano e as renovações pertencem à [#37](https://github.com/lucasccesar/BuddyUp/issues/37). Edição e encerramento bloqueiam a linha da publicação até concluir as alterações nas posições e candidaturas.
+O PostgreSQL garante uma publicação `OPEN` por autor e jogo com um índice único parcial. Consultas e comandos avaliam `expiresAt` mesmo antes de gravar `EXPIRED`. Ao criar uma nova publicação, o serviço grava a expiração da publicação anterior vencida na mesma transação. Edição e encerramento bloqueiam a linha da publicação até concluir as alterações nas posições e candidaturas.
 
 ### Amizades
 
@@ -84,3 +84,9 @@ O envio bloqueia as duas contas em ordem de ID e relê a interação antes de gr
 A migração `V16__stage_catalog_imports.sql` guarda a prévia, os erros, o hash da planilha e a revisão do catálogo. A preparação compara os dados em tabelas temporárias sob um bloqueio compartilhado. A confirmação exige a mesma revisão, reaproveita os dados validados e grava o histórico. O SQL usa os tipos e chaves primárias das 17 tabelas de referência e limita a entrada a essas tabelas.
 
 O catálogo usa um bloqueio exclusivo para aplicar atualizações e desativar modos. Criação e reabertura de publicação adquirem o bloqueio compartilhado antes das contas e da publicação, para impedir a abertura de uma vaga durante a desativação do modo. O evento de desativação chega a Encontros na mesma transação e os índices parciais localizam as publicações abertas ou lotadas do modo. A API verifica a sessão, o cargo e o motivo antes da alteração. Consulte o [guia de gestão do catálogo](gestao-catalogo.md).
+
+### Ciclo de vida dos encontros
+
+A migração `V17__schedule_encounter_lifecycle.sql` guarda `lifecycle_cycle` nas publicações e disponibilidades e agenda tarefas para os recursos preexistentes. Criação, renovação e reabertura gravam as tarefas na mesma transação do recurso. O ciclo avança com o prazo e a revisão pública também muda em outras operações, como uma edição ou um aceite.
+
+A fila identifica cada tarefa por tipo de recurso, ID, ciclo e ação. Ao executar uma expiração, o PostgreSQL exige o mesmo ciclo e o vencimento alcançado. O lembrete revalida a conta, o ciclo e o prazo enquanto mantém a linha do recurso bloqueada. A caixa interna usa uma chave única por destinatário, recurso, tipo e ciclo. A remoção de jogo publica `PlayerGameRemoved` com a chave original do catálogo e encerra os recursos afetados na transação da remoção. Consulte as [regras de lembretes, renovação e expiração](proposta-pd-12-encontros.md#lembretes-renovação-e-expiração-no-backend).

@@ -557,7 +557,7 @@ export interface paths {
         post?: never;
         /**
          * Remover dados próprios de um jogo
-         * @description Remove plataformas, funções e métricas do jogo. O encerramento das interações afetadas será integrado pela issue ESP-08.
+         * @description Remove plataformas, funções e métricas do jogo. Encerra as publicações abertas ou lotadas e as disponibilidades ativas da pessoa naquele jogo. Candidaturas e convites pendentes afetados recebem GAME_REMOVED. Os aceites continuam disponíveis no histórico.
          */
         delete: operations["removeOwnGameProfile"];
         options?: never;
@@ -706,7 +706,7 @@ export interface paths {
         put?: never;
         /**
          * Renovar anúncio recorrente próprio
-         * @description Soma 7 dias ao vencimento atual e preserva o tempo restante.
+         * @description Cada confirmação de uma publicação recorrente aberta soma 7 dias ao vencimento atual. Candidaturas pendentes ligadas a esse vencimento acompanham a renovação. Convites enviados mantêm seu prazo. O lembrete do novo ciclo é agendado para 24 horas antes do vencimento.
          */
         post: operations["renewPublication"];
         delete?: never;
@@ -822,7 +822,7 @@ export interface paths {
         put?: never;
         /**
          * Confirmar e renovar disponibilidade própria
-         * @description Soma 20 minutos ou 7 dias ao vencimento atual, conforme o fluxo, preservando o tempo restante. Um job do ciclo anterior não encerra o item renovado.
+         * @description Cada confirmação de um item ativo soma 20 minutos ou 7 dias ao vencimento atual, conforme o fluxo. O novo ciclo recebe um lembrete 5 minutos ou 24 horas antes do vencimento. Convites enviados mantêm seu prazo.
          */
         post: operations["renewAvailability"];
         delete?: never;
@@ -3713,10 +3713,13 @@ export interface operations {
                     "application/json": components["schemas"]["Publication"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     reopenRecruitmentPublication: {
@@ -3951,10 +3954,13 @@ export interface operations {
                     "application/json": components["schemas"]["Availability"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     createInvitation: {

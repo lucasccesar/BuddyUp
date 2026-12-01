@@ -13,23 +13,31 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.MatchmakingProfiles;
+import com.buddyup.api.accounts.PlayerGameRemoved;
 import com.buddyup.api.catalog.CatalogProfileReferences;
 import com.buddyup.api.catalog.CatalogProfileReferences.Game;
+import com.buddyup.api.catalog.MatchmakingCatalog;
 
 @Service
 class PlayerProfileService implements MatchmakingProfiles {
 	private final PlayerProfileRepository profiles;
 	private final CatalogProfileReferences catalog;
+	private final MatchmakingCatalog matchmakingCatalog;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
-	PlayerProfileService(PlayerProfileRepository profiles, CatalogProfileReferences catalog, Clock clock) {
+	PlayerProfileService(PlayerProfileRepository profiles, CatalogProfileReferences catalog, MatchmakingCatalog matchmakingCatalog,
+			ApplicationEventPublisher events, Clock clock) {
 		this.profiles = profiles;
 		this.catalog = catalog;
+		this.matchmakingCatalog = matchmakingCatalog;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -111,10 +119,11 @@ class PlayerProfileService implements MatchmakingProfiles {
 
 	@Transactional
 	void removeGame(UUID playerId, UUID publicGameId) {
+		matchmakingCatalog.lockForPublication();
 		lockActiveAccount(playerId);
-		UUID profileId = profiles.existingGame(playerId, publicGameId);
-		if (profileId == null) throw PlayerProfileFailure.notFound("GAME_PROFILE_NOT_FOUND");
-		profiles.deleteGame(profileId);
+		var game = profiles.deleteGame(playerId, publicGameId);
+		if (game == null) throw PlayerProfileFailure.notFound("GAME_PROFILE_NOT_FOUND");
+		events.publishEvent(new PlayerGameRemoved(playerId, game.sourceCatalog(), game.rawId(), OffsetDateTime.now(clock)));
 	}
 
 	private void lockActiveAccount(UUID playerId) {
