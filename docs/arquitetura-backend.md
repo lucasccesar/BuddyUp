@@ -87,6 +87,8 @@ A migração `V13__enable_spot_applications_and_notices.sql` armazena o vencimen
 
 O backend bloqueia as contas antes da publicação e serializa a criação de nova vaga com a reabertura por saída. A liberação da posição, a reabertura e a reconfirmação são gravadas na mesma transação. Perfis e contas elegíveis são consultados em lote. O módulo de notificações registra os avisos em `activity_notice` na mesma transação, com uma chave única por destinatário, tipo, interação e revisão. Consulte as [regras de candidatura e reabertura pontual](proposta-pd-12-encontros.md#candidaturas-e-reabertura-pontual-no-backend).
 
+A V22 acrescenta a leitura do aviso, preferências por tipo, vínculos de push com sessões nativas e o estado da entrega por aviso e dispositivo. O código grava o aviso e agenda as entregas na transação que gera a atividade. O worker faz a transmissão externa fora dessa transação. Quando o Expo aceita um envio, a gravação do ticket e o agendamento do recibo são confirmados juntos. [Notificações](notificacoes.md)
+
 ### Consultas de Encontros
 
 A migração `V14__support_matchmaking_queries.sql` expõe projeções de leitura para contas ativas, idiomas, jogos do perfil, catálogo ativo e bloqueios. `account_block` registra o sentido do bloqueio, e a projeção de visibilidade permite consultar qualquer sentido. A ordenação e os filtros da descoberta ficam no PostgreSQL, com índices parciais por fluxo e por jogo. O histórico consulta cada origem por dono ou participante e busca apenas uma página de resumos.
