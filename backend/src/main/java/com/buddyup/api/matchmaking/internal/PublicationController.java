@@ -23,10 +23,10 @@ import com.buddyup.api.accounts.ActiveAccountSession;
 class PublicationController {
 	private final ActiveAccountSession sessions;
 	private final PublicationService publications;
-	private final RecruitmentApplicationService applications;
+	private final ApplicationService applications;
 
 	PublicationController(ActiveAccountSession sessions, PublicationService publications,
-			RecruitmentApplicationService applications) {
+			ApplicationService applications) {
 		this.sessions = sessions;
 		this.publications = publications;
 		this.applications = applications;

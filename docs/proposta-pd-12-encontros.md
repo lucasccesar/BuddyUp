@@ -1,13 +1,13 @@
 # Proposta PD-12: contratos dos quatro fluxos de encontro
 
-**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). O backend cobre publicações pontuais, anúncios e candidaturas de recrutamento recorrente e disponibilidade e convites dos dois fluxos. [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32), [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34), [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35) e [ESP-07 / #36](https://github.com/lucasccesar/BuddyUp/issues/36).
+**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). O backend cobre publicação, candidatura, disponibilidade e convites dos dois fluxos, além de saída, remoção e reconfirmação pontuais. [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32), [ESP-04 / #33](https://github.com/lucasccesar/BuddyUp/issues/33), [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34), [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35) e [ESP-07 / #36](https://github.com/lucasccesar/BuddyUp/issues/36).
 
 ## Fontes e alcance
 
 - A [descrição do produto](https://docs.google.com/document/d/1qPeuDknT7C6d4pYib4CnvLxECyaCefiD_KvuD8lncls/edit) descreve os quatro fluxos, a visibilidade, os prazos e a janela do chat.
 - [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32) e [ESP-04 / #33](https://github.com/lucasccesar/BuddyUp/issues/33) detalham vagas pontuais, candidatura, aceite concorrente e reabertura.
 - [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34), [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35) e [ESP-07 / #36](https://github.com/lucasccesar/BuddyUp/issues/36) detalham convites e recrutamento recorrente.
-- [ESP-08 / #37](https://github.com/lucasccesar/BuddyUp/issues/37) define lembrete, renovação e efeitos de remoção de jogo ou desativação de modo. O [contrato HTTP](../api/openapi.yaml) já define os códigos `SLOT_UNAVAILABLE` e `INCOMPATIBLE_REQUIREMENTS` no aceite planejado.
+- [ESP-08 / #37](https://github.com/lucasccesar/BuddyUp/issues/37) define lembrete, renovação e efeitos de remoção de jogo ou desativação de modo. O [contrato HTTP](../api/openapi.yaml) define os códigos `SLOT_UNAVAILABLE` e `INCOMPATIBLE_REQUIREMENTS` para o aceite.
 
 O contrato cobre operações autenticadas. Perfis e publicações são visíveis apenas a pessoas conectadas. Comandos no navegador exigem sessão e prova CSRF; no aplicativo, sessão nativa. Listagem, filtros, busca, notificações e transporte do chat continuam nas issues próprias. O servidor aplica autorização e revalida o estado no instante de cada comando.
 
@@ -80,7 +80,7 @@ Estas operações e seus campos estão no OpenAPI. A implementação ocorre nas 
 | `GET /v1/availabilities` e `GET /v1/availabilities/{id}` | Consultar os próprios itens e seus prazos, ou o item visível na descoberta. |
 | `POST /v1/availabilities/{id}/renew` e `DELETE /v1/availabilities/{id}` | Renovar ou cancelar itens ativos. |
 | `POST /v1/invitations` | Convidar pessoa disponível, com ou sem vaga conforme o fluxo. |
-| `POST /v1/interactions/{id}/accept`, `/decline`, `/cancel`, `/leave`, `/remove`, `/reconfirm` | Decidir, cancelar antes do aceite, sair ou remover depois do aceite, ou reconfirmar conforme ator e estado. O aceite existente no OpenAPI será ampliado, sem renomear a rota. |
+| `POST /v1/interactions/{id}/accept`, `/decline`, `/cancel`, `/leave`, `/remove`, `/reconfirm` | Decidir, cancelar antes do aceite, sair ou remover depois do aceite, ou reconfirmar conforme ator e estado. |
 
 `/leave` e `/remove` retornam a interação e a publicação atualizada na mesma resposta; para convite direto sem publicação, o segundo campo é nulo. Assim o cliente sabe se a saída reabriu uma posição e qual é o novo `expiresAt`.
 
@@ -92,9 +92,19 @@ Na edição, `revision` deve corresponder à versão atual. O servidor preserva 
 
 O site e o app usam os mesmos campos, estados e códigos previstos para o fluxo pontual. A sessão web exige CSRF para mudanças. O app usa o token de sessão nativo.
 
+### Candidaturas e reabertura pontual no backend
+
+A #33 aplica RF-013 e RF-014 em `ApplicationService` e `SpotDepartureService`. Uma pessoa pode se candidatar a uma ou mais posições de uma vaga pontual. No aceite, o servidor escolhe a primeira opção livre e compatível na ordem do anúncio. A ocupação e o aceite são gravados juntos. Quem perder a disputa pela última posição recebe `409 SLOT_UNAVAILABLE` com o estado atual da publicação.
+
+A saída de quem foi aceito ou a remoção pelo autor libera a posição. Se a vaga ainda estiver aberta, o prazo continua o mesmo. Uma vaga lotada pode reabrir por 20 minutos se a saída ocorrer até 30 minutos após aquele aceite e o autor ainda puder manter o anúncio aberto naquele jogo. Quando já há outra vaga aberta no jogo, a vaga anterior fica expirada após a saída. A API devolve zero posições abertas para publicações expiradas.
+
+Pedidos fechados por lotação passam a `RECONFIRMATION_REQUIRED` quando voltam a ter pelo menos uma opção compatível. A pessoa candidata tem até o novo vencimento para reconfirmar e voltar a `PENDING`. O servidor registra avisos de remoção e reconfirmação na mesma transação da mudança. A consulta à caixa de avisos e os canais de entrega pertencem à #46. O chat permanece no escopo da #49.
+
+O site e o app podem enviar candidaturas pontuais pela rota de candidaturas já publicada no [OpenAPI](../api/openapi.yaml). As versões instaladas podem continuar usando as mesmas rotas e campos de convites e do recrutamento recorrente. Para exibir a reconfirmação pontual, o cliente trata `RECONFIRMATION_REQUIRED` e chama `/reconfirm`.
+
 ### Recrutamento recorrente no backend
 
-A #35 aplica RF-017 em `PublicationService` e `RecruitmentApplicationService`. Cada autor pode ter um recrutamento aberto de sete dias por jogo. A capacidade e os limites por função do catálogo se aplicam às posições anunciadas. O anúncio e as posições podem ser editados enquanto estiverem abertos, preservando as ocupações existentes.
+A #35 aplica RF-017 em `PublicationService` e `ApplicationService`. Cada autor pode ter um recrutamento aberto de sete dias por jogo. A capacidade e os limites por função do catálogo se aplicam às posições anunciadas. O anúncio e as posições podem ser editados enquanto estiverem abertos, preservando as ocupações existentes.
 
 A candidatura pode apontar para várias posições do anúncio, com pelo menos uma livre e compatível. No aceite, o servidor revalida catálogo e perfil e usa a primeira posição livre e compatível na ordem do anúncio. Candidaturas afetadas que ainda têm outra posição livre e compatível continuam pendentes. Se o perfil mudou e perdeu a compatibilidade, a API encerra a candidatura com `REQUIREMENTS_CHANGED` e responde `422`. Informação ausente que permite continuar aparece em `warnings` na resposta do aceite.
 

@@ -19,6 +19,14 @@ class AccountPlayerDirectory implements ActivePlayers {
 	}
 
 	@Override
+	public Set<UUID> activePlayers(Set<UUID> candidates) {
+		if (candidates.isEmpty()) return Set.of();
+		return Set.copyOf(jdbc.query("select id from buddyup.account where state = 'ACTIVE' and id = any(?)",
+				statement -> statement.setArray(1, statement.getConnection().createArrayOf("uuid", candidates.toArray())),
+				(row, index) -> row.getObject("id", UUID.class)));
+	}
+
+	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
 	public Set<UUID> lockActivePlayers(UUID first, UUID second) {
 		return lock(first, second, "for share");

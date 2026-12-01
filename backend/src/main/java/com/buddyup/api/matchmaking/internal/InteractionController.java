@@ -22,13 +22,15 @@ class InteractionController {
 
 	private final ActiveAccountSession sessions;
 	private final InvitationService invitations;
-	private final RecruitmentApplicationService applications;
+	private final ApplicationService applications;
+	private final SpotDepartureService departures;
 
 	InteractionController(ActiveAccountSession sessions, InvitationService invitations,
-			RecruitmentApplicationService applications) {
+			ApplicationService applications, SpotDepartureService departures) {
 		this.sessions = sessions;
 		this.invitations = invitations;
 		this.applications = applications;
+		this.departures = departures;
 	}
 
 	@PostMapping("/invitations")
@@ -68,5 +70,23 @@ class InteractionController {
 		var cancelled = applications.hasApplication(interactionId) ? applications.cancelInteraction(actor, interactionId)
 				: invitations.cancelInteraction(actor, interactionId);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(cancelled);
+	}
+
+	@PostMapping("/interactions/{interactionId}/reconfirm")
+	ResponseEntity<InteractionView> reconfirmApplication(@PathVariable UUID interactionId, HttpServletRequest request) {
+		var interaction = applications.reconfirmApplication(sessions.activeAccount(request, true), interactionId);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(interaction);
+	}
+
+	@PostMapping("/interactions/{interactionId}/leave")
+	ResponseEntity<DepartureOutcome> leaveAcceptedInteraction(@PathVariable UUID interactionId, HttpServletRequest request) {
+		var outcome = departures.leaveAcceptedInteraction(sessions.activeAccount(request, true), interactionId);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(outcome);
+	}
+
+	@PostMapping("/interactions/{interactionId}/remove")
+	ResponseEntity<DepartureOutcome> removeAcceptedParticipant(@PathVariable UUID interactionId, HttpServletRequest request) {
+		var outcome = departures.removeAcceptedParticipant(sessions.activeAccount(request, true), interactionId);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(outcome);
 	}
 }
