@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from psycopg import sql
 
+from catalog_batch import stage_batch
 from catalog_format import CATALOG_TABLES, MODE_GAME_TABLES, PLAYER_SHEETS, TABLES
 
 
@@ -94,7 +95,7 @@ def parse_cell(value, kind, column):
     return value.strip()
 
 
-def read_snapshot(path):
+def read_snapshot(path, *, require_active_game=True):
     # Read each source file once so the digest identifies the exact validated bytes.
     content = path.read_bytes()
     snapshot = Snapshot(hashlib.sha256(content).hexdigest(), {table: {} for table in TABLES}, [])
@@ -144,7 +145,9 @@ def read_snapshot(path):
     finally:
         workbook.close()
     validate_references(snapshot)
-    if not snapshot.errors and not any(row.fields["is_active"] for row in snapshot.tables["games"].values()):
+    if require_active_game and not snapshot.errors and not any(
+        row.fields["is_active"] for row in snapshot.tables["games"].values()
+    ):
         snapshot.errors.append(RowError("games", 1, "is_active", "o catálogo inicial precisa de um jogo ativo"))
     return snapshot
 
@@ -190,6 +193,7 @@ def apply_snapshot(connection, snapshot):
         raise ValueError("O relatório contém erros. Nenhum registro foi alterado.")
     with connection.transaction(), connection.cursor() as cursor:
         cursor.execute("select pg_advisory_xact_lock(hashtext('buddyup:initial-catalog')::bigint)")
+        changed = False
         for table, definition in CATALOG_TABLES.items():
             stage = sql.Identifier("stage_" + table)
             target = sql.Identifier("buddyup", "catalog_" + table)
@@ -211,6 +215,7 @@ def apply_snapshot(connection, snapshot):
                 on conflict ({keys}) do update set {assignments}
                 where current is distinct from excluded
             """).format(target=target, columns=columns, stage=stage, keys=keys, assignments=assignments))
+            changed |= cursor.rowcount > 0
         for table, definition in reversed(CATALOG_TABLES.items()):
             match = sql.SQL(" and ").join(
                 sql.SQL("staged.{0} = current.{0}").format(sql.Identifier(column)) for column in definition.key
@@ -219,6 +224,9 @@ def apply_snapshot(connection, snapshot):
                 delete from {} as current
                 where not exists (select from {} as staged where {})
             """).format(sql.Identifier("buddyup", "catalog_" + table), sql.Identifier("stage_" + table), match))
+            changed |= cursor.rowcount > 0
+        if changed and cursor.execute("select to_regclass('buddyup.catalog_change_revision')").fetchone()[0]:
+            cursor.execute("update buddyup.catalog_change_revision set revision = revision + 1 where singleton")
         cursor.execute("""
             insert into buddyup.catalog_initial_snapshot (sha256, imported_at)
             values (%s, now()) on conflict (singleton) do update
@@ -231,19 +239,30 @@ def main():
     parser = argparse.ArgumentParser(description="Valida e importa uma planilha autorizada do catálogo BuddyUp.")
     parser.add_argument("workbook", type=Path, help="snapshot XLSX exportado do catálogo unificado")
     parser.add_argument("--report", type=Path, help="arquivo JSON para o relatório de validação")
-    parser.add_argument("--apply", action="store_true", help="grava o snapshot no PostgreSQL")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--apply", action="store_true", help="grava o snapshot da carga inicial no PostgreSQL")
+    action.add_argument("--stage-batch", action="store_true", help="grava a prévia de uma atualização para confirmação")
     args = parser.parse_args()
     if args.report and args.report.resolve() == args.workbook.resolve():
         parser.error("o arquivo de relatório não pode ser a planilha de origem")
     try:
-        snapshot = read_snapshot(args.workbook)
-        report = json.dumps(snapshot.report(), ensure_ascii=False, indent=2)
+        snapshot = read_snapshot(args.workbook, require_active_game=not args.stage_batch)
+        result = snapshot.report()
+        if args.stage_batch:
+            dsn = os.environ.get("BUDDYUP_CATALOG_DSN")
+            if not dsn:
+                parser.error("defina BUDDYUP_CATALOG_DSN para preparar o lote")
+            with psycopg.connect(dsn) as connection:
+                result.update(stage_batch(connection, snapshot, args.workbook.name))
+        report = json.dumps(result, ensure_ascii=False, indent=2)
         if args.report:
             args.report.write_text(report + "\n", encoding="utf-8")
         print(report)
     except (OSError, BadZipFile, InvalidFileException) as error:
         parser.exit(2, f"Falha ao ler a planilha ou escrever o relatório: {error}\n")
-    if snapshot.errors:
+    except psycopg.Error as error:
+        parser.exit(1, f"Falha no preparo do lote ({error.sqlstate or error.__class__.__name__}).\n")
+    if result["errors"]:
         return 1
     if args.apply:
         dsn = os.environ.get("BUDDYUP_CATALOG_DSN")

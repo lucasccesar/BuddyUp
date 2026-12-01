@@ -23,7 +23,7 @@ $env:BUDDYUP_CATALOG_DSN = 'postgresql://buddyup:buddyup@127.0.0.1:15432/buddyup
 & $catalogPython -B backend/catalog/import_catalog.py 'C:\Temp\catalogo.xlsx' --report "$env:TEMP/catalogo-validacao.json" --apply
 ```
 
-A aplicação valida o arquivo novamente, grava as 17 tabelas de referência em uma transação e registra o hash da carga. Reaplicar o mesmo snapshot preserva os IDs e a contagem. Um snapshot diferente sincroniza o catálogo inicial, inclusive a remoção das linhas ausentes. Use este comando para a carga inicial. A gestão de alterações após o lançamento é tratada na [issue #23](https://github.com/lucasccesar/BuddyUp/issues/23).
+A aplicação valida o arquivo novamente, grava as 17 tabelas de referência em uma transação e registra o hash da carga. Reaplicar o mesmo snapshot preserva os IDs e a contagem. Um snapshot diferente sincroniza o catálogo inicial, inclusive a remoção das linhas ausentes. Use este comando para a carga inicial. Para revisar e aplicar atualizações, consulte o [guia de gestão do catálogo](gestao-catalogo.md).
 
 ## Origem e seleção ativa
 

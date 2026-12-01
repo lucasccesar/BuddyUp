@@ -602,6 +602,121 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ApiProblem' }
               example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
+  /v1/admin/catalog/batches:
+    get:
+      tags: [Administration, Catalog]
+      operationId: listCatalogBatches
+      summary: Consultar o histórico de lotes do catálogo
+      description: Disponível para sessões web com cargo Catálogo ou Dono.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Página de lotes, começando pelos mais recentes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogBatchPage' }
+        '400': { $ref: '#/components/responses/CatalogAdminInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/CatalogAdminForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/admin/catalog/batches/{batchId}:
+    parameters:
+      - $ref: '#/components/parameters/CatalogBatchId'
+    get:
+      tags: [Administration, Catalog]
+      operationId: getCatalogBatch
+      summary: Consultar prévia e erros de um lote
+      description: Expõe as origens apenas para sessões web com cargo Catálogo ou Dono.
+      security:
+        - webSession: []
+      responses:
+        '200':
+          description: Prévia, origens internas e erros de validação.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogBatchDetails' }
+        '400': { $ref: '#/components/responses/CatalogAdminInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/CatalogAdminForbidden' }
+        '404': { $ref: '#/components/responses/CatalogBatchNotFound' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/admin/catalog/batches/{batchId}/apply:
+    parameters:
+      - $ref: '#/components/parameters/CatalogBatchId'
+    post:
+      tags: [Administration, Catalog]
+      operationId: applyCatalogBatch
+      summary: Confirmar uma prévia válida do catálogo
+      description: >-
+        Insere ou atualiza os registros do lote e preserva as chaves ausentes da planilha.
+        Se o catálogo tiver mudado desde a prévia, exige uma nova prévia.
+        Repetir a confirmação de um lote aplicado retorna o registro original.
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogChangeReason' }
+      responses:
+        '200':
+          description: Lote aplicado ao catálogo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogBatchDetails' }
+        '400': { $ref: '#/components/responses/CatalogAdminInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/CatalogAdminForbidden' }
+        '404': { $ref: '#/components/responses/CatalogBatchNotFound' }
+        '409':
+          description: Lote inválido, prévia desatualizada ou conflito com dados existentes.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              examples:
+                CATALOG_BATCH_INVALID:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: CATALOG_BATCH_INVALID }
+                CATALOG_PREVIEW_STALE:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: CATALOG_PREVIEW_STALE }
+                CATALOG_BATCH_CONFLICT:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: CATALOG_BATCH_CONFLICT }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/admin/catalog/modes/{modeId}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/ModeId'
+    post:
+      tags: [Administration, Catalog]
+      operationId: deactivateCatalogMode
+      summary: Desativar um modo e encerrar suas publicações afetadas
+      description: >-
+        Registra o autor e o motivo. Encerra as publicações abertas e lotadas e os pedidos
+        ainda pendentes vinculados a elas. Um modo já desativado retorna 204.
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogChangeReason' }
+      responses:
+        '204':
+          description: Modo desativado.
+        '400': { $ref: '#/components/responses/CatalogAdminInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/CatalogAdminForbidden' }
+        '404':
+          description: Modo inexistente.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              example: { type: 'about:blank', title: Not Found, status: 404, code: MODE_NOT_FOUND }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/games:
     get:
       tags: [Catalog]
@@ -2186,6 +2301,34 @@ components:
       description: 'Cookie de navegador __Host-buddyup_session com Secure, HttpOnly, Path=/ e SameSite=Lax.'
       schema: { type: string }
   responses:
+    CatalogAdminInvalidRequest:
+      description: Identificador, motivo ou paginação em formato inválido.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            VALIDATION_FAILED:
+              value: { type: 'about:blank', title: Bad Request, status: 400, code: VALIDATION_FAILED }
+            INVALID_PAGINATION:
+              value: { type: 'about:blank', title: Bad Request, status: 400, code: INVALID_PAGINATION }
+    CatalogAdminForbidden:
+      description: Operação reservada às sessões web autorizadas. Comandos exigem origem confiável e prova CSRF.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            ROLE_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ROLE_FORBIDDEN }
+            ORIGIN_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+            CSRF_INVALID:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
+    CatalogBatchNotFound:
+      description: Lote inexistente.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: CATALOG_BATCH_NOT_FOUND }
     RegistrationValidationFailed:
       description: Corpo ou campos inválidos, incluindo ausência da declaração de 18 anos ou mais.
       content:
@@ -2480,6 +2623,11 @@ components:
           schema: { $ref: '#/components/schemas/ApiProblem' }
           example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
   parameters:
+    CatalogBatchId:
+      name: batchId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     IdentityProvider:
       name: provider
       in: path
@@ -2531,6 +2679,70 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    CatalogChangeReason:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 240 }
+    CatalogBatch:
+      type: object
+      required: [id, filename, sha256, status, createdAt, appliedAt, appliedBy, reason]
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        status: { type: string, enum: [READY, INVALID, APPLIED] }
+        createdAt: { type: string, format: date-time }
+        appliedAt: { type: [string, 'null'], format: date-time }
+        appliedBy: { type: [string, 'null'], format: uuid }
+        reason: { type: [string, 'null'] }
+    CatalogBatchPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogBatch' }
+        nextCursor: { type: [string, 'null'] }
+    CatalogBatchDetails:
+      type: object
+      required: [batch, sources, preview, errors]
+      properties:
+        batch: { $ref: '#/components/schemas/CatalogBatch' }
+        sources:
+          type: array
+          items: { type: string }
+        preview:
+          type: array
+          items:
+            type: object
+            required: [table, added, updated, unchanged, sample]
+            properties:
+              table: { type: string }
+              added: { type: integer, minimum: 0 }
+              updated: { type: integer, minimum: 0 }
+              unchanged: { type: integer, minimum: 0 }
+              sample:
+                type: array
+                maxItems: 10
+                items:
+                  type: object
+                  required: [action, key, before, after]
+                  properties:
+                    action: { type: string, enum: [ADDED, UPDATED] }
+                    key: { type: object, additionalProperties: true }
+                    before: { type: [object, 'null'], additionalProperties: true }
+                    after: { type: object, additionalProperties: true }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [sheet, row, column, reason]
+            properties:
+              sheet: { type: string }
+              row: { type: [integer, 'null'], minimum: 1 }
+              column: { type: [string, 'null'] }
+              reason: { type: string }
     FriendshipStatus:
       type: string
       enum: [PENDING, ACCEPTED, DECLINED, CANCELLED, REMOVED]

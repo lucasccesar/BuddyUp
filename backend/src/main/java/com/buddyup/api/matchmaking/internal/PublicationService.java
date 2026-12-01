@@ -47,6 +47,7 @@ class PublicationService {
 
 	@Transactional
 	PublicationView createPublication(UUID ownerId, CreatePublication request) {
+		catalog.lockForPublication();
 		var kind = request.kind();
 		lockActiveOwner(ownerId);
 		var mode = activeMode(request.gameId(), request.modeId());
@@ -112,6 +113,7 @@ class PublicationService {
 
 	@Transactional
 	PublicationView reopenRecruitmentPublication(UUID id, UUID actorId) {
+		catalog.lockForPublication();
 		lockActiveOwner(actorId);
 		var locked = lockOwned(id, actorId);
 		var now = now();
