@@ -55,4 +55,10 @@ class AvailabilityController {
 		var item = availabilities.cancelAvailability(sessions.activeAccount(request, true), availabilityId);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(item);
 	}
+
+	@PostMapping("/{availabilityId}/renew")
+	ResponseEntity<Availability> renewAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
+		var item = availabilities.renewAvailability(sessions.activeAccount(request, true), availabilityId);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(item);
+	}
 }

@@ -65,6 +65,12 @@ class PublicationController {
 				.body(publications.reopenRecruitmentPublication(publicationId, sessions.activeAccount(request, true)));
 	}
 
+	@PostMapping("/{publicationId}/renew")
+	ResponseEntity<PublicationView> renewPublication(@PathVariable UUID publicationId, HttpServletRequest request) {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(publications.renewPublication(publicationId, sessions.activeAccount(request, true)));
+	}
+
 	@PostMapping("/{publicationId}/applications")
 	ResponseEntity<InteractionView> applyToPublication(@PathVariable UUID publicationId,
 			@Valid @RequestBody ApplicationRequest body, HttpServletRequest request) {

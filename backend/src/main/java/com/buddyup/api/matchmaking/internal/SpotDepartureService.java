@@ -25,7 +25,6 @@ import com.buddyup.api.matchmaking.SpotActivityNoticeRequested.Kind;
 class SpotDepartureService {
 	private static final PublicationKind SPOT = PublicationKind.SPOT_GROUP;
 	private static final long REOPEN_ELIGIBILITY_MINUTES = 30;
-	private static final long REOPEN_DURATION_MINUTES = 20;
 
 	private final ApplicationRepository applications;
 	private final InvitationRepository invitations;
@@ -35,11 +34,13 @@ class SpotDepartureService {
 	private final MatchmakingProfiles profiles;
 	private final MatchmakingCatalog catalog;
 	private final ApplicationEventPublisher events;
+	private final EncounterLifecycle lifecycle;
 	private final Clock clock;
 
 	SpotDepartureService(ApplicationRepository applications, InvitationRepository invitations,
 			PublicationRepository publications, PublicationRules rules, ActivePlayers accounts,
-			MatchmakingProfiles profiles, MatchmakingCatalog catalog, ApplicationEventPublisher events, Clock clock) {
+			MatchmakingProfiles profiles, MatchmakingCatalog catalog, ApplicationEventPublisher events,
+			EncounterLifecycle lifecycle, Clock clock) {
 		this.applications = applications;
 		this.invitations = invitations;
 		this.publications = publications;
@@ -48,6 +49,7 @@ class SpotDepartureService {
 		this.profiles = profiles;
 		this.catalog = catalog;
 		this.events = events;
+		this.lifecycle = lifecycle;
 		this.clock = clock;
 	}
 
@@ -103,10 +105,9 @@ class SpotDepartureService {
 		var current = publication.effectiveAt(now);
 		if (current.status() != PublicationStatus.FULL) {
 			if (current.status() != publication.status()) {
-				publications.markExpired(current, now);
-			} else {
-				publications.revise(publication);
+				publications.expire(publication, now);
 			}
+			publications.revise(publication);
 			return publications.find(SPOT, publication.id(), false);
 		}
 
@@ -117,7 +118,10 @@ class SpotDepartureService {
 			return publications.find(SPOT, publication.id(), false);
 		}
 
-		publications.reopen(publication, now.plusMinutes(REOPEN_DURATION_MINUTES));
+		var kind = EncounterLifecycle.Kind.SPOT_GROUP;
+		var expiresAt = now.plus(kind.duration);
+		var cycle = publications.reopen(publication, expiresAt);
+		lifecycle.schedule(kind, publication.id(), cycle, expiresAt);
 		var reopened = publications.find(SPOT, publication.id(), false);
 		requestReconfirmation(reopened, mode, now);
 		return reopened;

@@ -22,8 +22,6 @@ import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 
 @Service
 class PublicationService {
-	private static final int SPOT_LIFETIME_MINUTES = 20;
-	private static final int RECRUITMENT_LIFETIME_DAYS = 7;
 	private final PublicationRepository repository;
 	private final DiscoveryRepository discovery;
 	private final InvitationRepository invitations;
@@ -31,10 +29,12 @@ class PublicationService {
 	private final MatchmakingCatalog catalog;
 	private final MatchmakingProfiles profiles;
 	private final ActivePlayers accounts;
+	private final EncounterLifecycle lifecycle;
 	private final Clock clock;
 
 	PublicationService(PublicationRepository repository, InvitationRepository invitations, PublicationRules rules,
-			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, DiscoveryRepository discovery, Clock clock) {
+			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, DiscoveryRepository discovery,
+			EncounterLifecycle lifecycle, Clock clock) {
 		this.repository = repository;
 		this.discovery = discovery;
 		this.invitations = invitations;
@@ -42,6 +42,7 @@ class PublicationService {
 		this.catalog = catalog;
 		this.profiles = profiles;
 		this.accounts = accounts;
+		this.lifecycle = lifecycle;
 		this.clock = clock;
 	}
 
@@ -56,13 +57,14 @@ class PublicationService {
 						input.requirements())).toList();
 		var id = UUID.randomUUID();
 		var now = now();
-		var expiresAt = kind == PublicationKind.SPOT_GROUP ? now.plusMinutes(SPOT_LIFETIME_MINUTES)
-				: now.plusDays(RECRUITMENT_LIFETIME_DAYS);
+		var lifecycleKind = EncounterLifecycle.Kind.valueOf(kind.name());
+		var expiresAt = now.plus(lifecycleKind.duration);
 		repository.expirePrevious(kind, ownerId, mode, now);
 		if (!repository.insert(kind, id, ownerId, mode, now, expiresAt)) {
 			throw new PublicationFailure(HttpStatus.CONFLICT, "PUBLICATION_LIMIT_REACHED");
 		}
 		savePositions(kind, id, positions);
+		lifecycle.schedule(lifecycleKind, id, 1, expiresAt);
 		return PublicationView.from(repository.find(kind, id, false), positions);
 	}
 
@@ -112,6 +114,22 @@ class PublicationService {
 	}
 
 	@Transactional
+	PublicationView renewPublication(UUID id, UUID actorId) {
+		catalog.lockForPublication();
+		lockActiveOwner(actorId);
+		var publication = lockOwned(id, actorId).effectiveAt(now());
+		if (publication.kind() != PublicationKind.RECURRING_RECRUITMENT || publication.status() != PublicationStatus.OPEN) {
+			throw PublicationFailure.conflict(publication);
+		}
+		activeMode(publication.gameId(), publication.modeId());
+		var kind = EncounterLifecycle.Kind.RECURRING_RECRUITMENT;
+		var expiresAt = publication.expiresAt().plus(kind.duration);
+		var cycle = repository.renew(publication, expiresAt);
+		lifecycle.schedule(kind, id, cycle, expiresAt);
+		return PublicationView.from(repository.find(publication.kind(), id, false), repository.positions(publication));
+	}
+
+	@Transactional
 	PublicationView reopenRecruitmentPublication(UUID id, UUID actorId) {
 		catalog.lockForPublication();
 		lockActiveOwner(actorId);
@@ -129,7 +147,10 @@ class PublicationService {
 		if (repository.hasOpenPublication(publication.kind(), actorId, mode)) {
 			throw new PublicationFailure(HttpStatus.CONFLICT, "PUBLICATION_LIMIT_REACHED");
 		}
-		repository.reopen(publication, now.plusDays(RECRUITMENT_LIFETIME_DAYS));
+		var kind = EncounterLifecycle.Kind.RECURRING_RECRUITMENT;
+		var expiresAt = now.plus(kind.duration);
+		var cycle = repository.reopen(publication, expiresAt);
+		lifecycle.schedule(kind, id, cycle, expiresAt);
 		return PublicationView.from(repository.find(publication.kind(), id, false), positions);
 	}
 
