@@ -109,9 +109,14 @@ class RecruitmentApplicationService {
 			throw new RecruitmentRequirementsChanged();
 		}
 		applications.accept(id, position.id(), now);
-		publications.occupyPosition(current, position.id(), now);
-		if (position.open() == 1) closeApplicationsWithoutAlternatives(current, positions, position.id(), mode, now);
+		occupyPosition(current, positions, position, mode, now);
 		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED, rules.warnings(mode, position, profile));
+	}
+
+	void occupyPosition(PublicationRow publication, List<PublicationPositionRow> positions, PublicationPositionRow position,
+			Mode mode, OffsetDateTime now) {
+		publications.occupyPosition(publication, position.id(), now);
+		if (position.open() == 1) closeApplicationsWithoutAlternatives(publication, positions, position.id(), mode, now);
 	}
 
 	private void closeApplicationsWithoutAlternatives(PublicationRow publication, List<PublicationPositionRow> positions,

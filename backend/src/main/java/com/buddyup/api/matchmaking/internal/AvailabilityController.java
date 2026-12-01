@@ -20,12 +20,12 @@ import com.buddyup.api.accounts.ActiveAccountSession;
 
 @RestController
 @RequestMapping("/v1/availabilities")
-class SpotAvailabilityController {
+class AvailabilityController {
 
 	private final ActiveAccountSession sessions;
-	private final SpotAvailabilityService availabilities;
+	private final AvailabilityService availabilities;
 
-	SpotAvailabilityController(ActiveAccountSession sessions, SpotAvailabilityService availabilities) {
+	AvailabilityController(ActiveAccountSession sessions, AvailabilityService availabilities) {
 		this.sessions = sessions;
 		this.availabilities = availabilities;
 	}
@@ -45,13 +45,13 @@ class SpotAvailabilityController {
 	}
 
 	@GetMapping("/{availabilityId}")
-	ResponseEntity<SpotAvailability> getAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
+	ResponseEntity<Availability> getAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
 		sessions.activeAccount(request, false);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(availabilities.getAvailability(availabilityId));
 	}
 
 	@DeleteMapping("/{availabilityId}")
-	ResponseEntity<SpotAvailability> cancelAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
+	ResponseEntity<Availability> cancelAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
 		var item = availabilities.cancelAvailability(sessions.activeAccount(request, true), availabilityId);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(item);
 	}

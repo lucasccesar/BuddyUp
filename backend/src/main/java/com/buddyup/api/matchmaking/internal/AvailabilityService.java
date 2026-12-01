@@ -5,7 +5,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -17,16 +16,17 @@ import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.catalog.CatalogProfileReferences;
 
 @Service
-class SpotAvailabilityService {
-	private static final int LIFETIME_MINUTES = 20;
+class AvailabilityService {
+	private static final int SPOT_LIFETIME_MINUTES = 20;
+	private static final int RECURRING_LIFETIME_DAYS = 7;
 	private static final int RECENT_DAYS = 7;
-	private final SpotAvailabilityRepository availabilities;
-	private final SpotInvitationRepository invitations;
+	private final AvailabilityRepository availabilities;
+	private final InvitationRepository invitations;
 	private final ActivePlayers accounts;
 	private final CatalogProfileReferences catalog;
 	private final Clock clock;
 
-	SpotAvailabilityService(SpotAvailabilityRepository availabilities, SpotInvitationRepository invitations,
+	AvailabilityService(AvailabilityRepository availabilities, InvitationRepository invitations,
 			ActivePlayers accounts, CatalogProfileReferences catalog, Clock clock) {
 		this.availabilities = availabilities;
 		this.invitations = invitations;
@@ -38,43 +38,45 @@ class SpotAvailabilityService {
 	@Transactional
 	AvailabilityBatch createAvailabilities(UUID player, CreateAvailability request) {
 		var ids = new HashSet<>(request.gameIds());
-		if (request.kind() != AvailabilityKind.SPOT_PLAYER || ids.size() != request.gameIds().size()) {
+		if (ids.size() != request.gameIds().size()) {
 			throw PublicationFailure.invalid();
 		}
 		lockPlayer(player);
 		var games = catalog.games(ids);
 		if (games.size() != ids.size()) throw PublicationFailure.invalid();
 		var now = now();
-		availabilities.expirePrevious(player, now);
-		var items = request.gameIds().stream().map(gameId -> new SpotAvailability(UUID.randomUUID(),
-				AvailabilityKind.SPOT_PLAYER, player, gameId, AvailabilityStatus.ACTIVE, null, 1, now,
-				now.plusMinutes(LIFETIME_MINUTES))).toList();
-		if (!availabilities.insert(items, games)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
+		var kind = request.kind();
+		var expiresAt = kind == AvailabilityKind.SPOT_PLAYER ? now.plusMinutes(SPOT_LIFETIME_MINUTES)
+				: now.plusDays(RECURRING_LIFETIME_DAYS);
+		availabilities.expirePrevious(kind, player, now);
+		var items = request.gameIds().stream().map(gameId -> new Availability(UUID.randomUUID(),
+				kind, player, gameId, AvailabilityStatus.ACTIVE, null, 1, now, expiresAt)).toList();
+		if (!availabilities.insert(kind, items, games)) throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT");
 		return new AvailabilityBatch(items);
 	}
 
 	AvailabilityBatch listOwnAvailabilities(UUID player, AvailabilityKind kind) {
-		if (kind == AvailabilityKind.RECURRING_PLAYER) return new AvailabilityBatch(List.of());
 		var now = now();
-		return new AvailabilityBatch(availabilities.listOwn(player, now.minusDays(RECENT_DAYS)).stream()
+		return new AvailabilityBatch(availabilities.listOwn(player, kind, now.minusDays(RECENT_DAYS)).stream()
 				.map(item -> item.effectiveAt(now)).toList());
 	}
 
-	SpotAvailability getAvailability(UUID id) {
+	Availability getAvailability(UUID id) {
 		return find(id).effectiveAt(now());
 	}
 
 	@Transactional
-	SpotAvailability cancelAvailability(UUID player, UUID id) {
-		if (!find(id).playerId().equals(player)) throw new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
+	Availability cancelAvailability(UUID player, UUID id) {
+		var reference = find(id);
+		if (!reference.playerId().equals(player)) throw new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
 		lockPlayer(player);
 		var now = now();
-		var item = find(id).effectiveAt(now);
+		var item = availabilities.find(reference.kind(), id).effectiveAt(now);
 		if ("PLAYER_CANCELLED".equals(item.closeReason())) return item;
 		if (item.status() != AvailabilityStatus.ACTIVE) throw availabilityConflict(item);
-		availabilities.cancel(id, now);
-		invitations.closeForCancellation(id, now);
-		return find(id);
+		availabilities.cancel(item, now);
+		invitations.closeForCancellation(item, now);
+		return availabilities.find(item.kind(), id);
 	}
 
 	private void lockPlayer(UUID player) {
@@ -83,8 +85,9 @@ class SpotAvailabilityService {
 		}
 	}
 
-	private SpotAvailability find(UUID id) {
-		var item = availabilities.find(id);
+	private Availability find(UUID id) {
+		var item = availabilities.find(AvailabilityKind.SPOT_PLAYER, id);
+		if (item == null) item = availabilities.find(AvailabilityKind.RECURRING_PLAYER, id);
 		if (item == null) throw availabilityNotFound();
 		return item;
 	}
@@ -93,7 +96,7 @@ class SpotAvailabilityService {
 		return new PublicationFailure(HttpStatus.NOT_FOUND, "AVAILABILITY_NOT_FOUND");
 	}
 
-	static PublicationFailure availabilityConflict(SpotAvailability item) {
+	static PublicationFailure availabilityConflict(Availability item) {
 		return new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT", Map.of("availabilityId", item.id(),
 				"status", item.status(), "revision", item.revision()));
 	}

@@ -622,13 +622,13 @@ export interface paths {
         };
         /**
          * Consultar disponibilidades próprias por jogo
-         * @description No backend atual retorna itens SPOT_PLAYER da sessão e estados finais dos últimos 7 dias.
+         * @description Retorna itens próprios dos dois fluxos e estados finais dos últimos 7 dias. O filtro kind seleciona um fluxo.
          */
         get: operations["listOwnAvailabilities"];
         put?: never;
         /**
          * Ativar disponibilidade pontual ou recorrente por jogo
-         * @description Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias. Um convite enviado enquanto o item está ativo tem prazo próprio. A implementação atual aceita apenas o fluxo SPOT_PLAYER.
+         * @description Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias. Um convite enviado enquanto o item está ativo tem prazo próprio. Cada fluxo permite um item ativo por jogo.
          */
         post: operations["createAvailabilities"];
         delete?: never;
@@ -648,14 +648,14 @@ export interface paths {
         };
         /**
          * Consultar disponibilidade por jogo
-         * @description No backend atual consulta o item SPOT_PLAYER por ID com sessão autenticada.
+         * @description Consulta um item pontual ou recorrente por ID com sessão autenticada.
          */
         get: operations["getAvailability"];
         put?: never;
         post?: never;
         /**
          * Encerrar disponibilidade própria por jogo
-         * @description O cancelamento manual encerra os convites pendentes vinculados ao item com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item preserva os convites já enviados até o prazo próprio de cada convite. A implementação atual cobre somente itens SPOT_PLAYER.
+         * @description O cancelamento manual encerra os convites pendentes vinculados ao item com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item preserva os convites já enviados até o prazo próprio de cada convite.
          */
         delete: operations["cancelAvailability"];
         options?: never;
@@ -696,7 +696,7 @@ export interface paths {
         put?: never;
         /**
          * Enviar convite para pessoa disponível
-         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente; o vencimento da disponibilidade não encerra o convite já enviado. A implementação atual cobre convites SPOT, com uma posição vinculada ou direto por jogo.
+         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual. O convite recorrente dura até 3 dias e vence no máximo junto com a publicação vinculada. O vencimento da disponibilidade preserva o prazo do convite já enviado.
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -716,7 +716,7 @@ export interface paths {
         };
         /**
          * Consultar estado e prazo de candidatura ou convite
-         * @description O backend atual permite consulta aos participantes de convites SPOT_INVITATION e candidaturas RECURRING_APPLICATION.
+         * @description Os participantes podem consultar convites pontuais e recorrentes e candidaturas de recrutamento recorrente.
          */
         get: operations["getInteraction"];
         put?: never;
@@ -738,7 +738,7 @@ export interface paths {
         put?: never;
         /**
          * Aceitar uma candidatura ou um convite
-         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. Um aceite de SPOT_INVITATION encerra a disponibilidade pontual e os demais convites pontuais pendentes. No aceite de RECURRING_APPLICATION, o autor ocupa a primeira posição livre e compatível dentre as escolhidas pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com outra posição livre e compatível permanecem pendentes.
+         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. Um aceite de SPOT_INVITATION encerra a disponibilidade pontual e os demais convites pontuais pendentes. No aceite de RECURRING_APPLICATION, o autor ocupa a primeira posição livre e compatível dentre as escolhidas pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com outra posição livre e compatível permanecem pendentes. Um aceite de RECURRING_INVITATION ocupa a posição vinculada e encerra a busca recorrente e os outros convites recorrentes pendentes desse jogo.
          */
         post: operations["acceptInteraction"];
         delete?: never;
@@ -760,7 +760,7 @@ export interface paths {
         put?: never;
         /**
          * Recusar candidatura ou convite pendente
-         * @description O destinatário pode recusar um convite SPOT_INVITATION ou uma candidatura RECURRING_APPLICATION pendente.
+         * @description O destinatário pode recusar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
          */
         post: operations["declineInteraction"];
         delete?: never;
@@ -782,7 +782,7 @@ export interface paths {
         put?: never;
         /**
          * Cancelar candidatura ou convite pendente enviado por si
-         * @description O remetente pode cancelar um convite SPOT_INVITATION ou uma candidatura RECURRING_APPLICATION pendente.
+         * @description O remetente pode cancelar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
          */
         post: operations["cancelInteraction"];
         delete?: never;
@@ -1491,7 +1491,7 @@ export interface components {
             id: string;
             /** @enum {string} */
             status: "ACCEPTED";
-            /** @description Códigos de requisitos que não puderam ser verificados no aceite de uma candidatura recorrente. */
+            /** @description Códigos de requisitos que não puderam ser verificados no aceite de um convite ou de uma candidatura recorrente. */
             warnings?: string[];
         };
         ApiProblem: {
