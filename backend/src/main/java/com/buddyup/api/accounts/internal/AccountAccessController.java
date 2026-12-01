@@ -51,20 +51,20 @@ class AccountAccessController {
 
 	@PostMapping("/v1/auth/login")
 	ResponseEntity<LoginResponse> loginWithPassword(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
-		String origin = request.getHeader(HttpHeaders.ORIGIN);
-		if (body.client() == Channel.WEB ? !settings.trusts(origin) : origin != null) {
-			throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
-		}
+		credentials.requireLoginChannel(request, body.client());
 		String email = AccountSessions.normalizeEmail(body.email());
 		limits.check("login", request.getRemoteAddr(), email, 120, 20);
 		boolean rememberMe = Boolean.TRUE.equals(body.rememberMe());
-		var login = sessions.login(email, body.password(), body.client(), rememberMe);
+		return loginResponse(body.client(), sessions.login(email, body.password(), body.client(), rememberMe));
+	}
+
+	static ResponseEntity<LoginResponse> loginResponse(Channel channel, AccountSessions.Login login) {
 		var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
-		boolean web = body.client() == Channel.WEB;
+		boolean web = channel == Channel.WEB;
 		if (web) {
-			response.header(HttpHeaders.SET_COOKIE, cookie(login.token(), rememberMe ? WEB_COOKIE_LIFETIME : null));
+			response.header(HttpHeaders.SET_COOKIE, cookie(login.token(), login.session().rememberMe() ? WEB_COOKIE_LIFETIME : null));
 		}
-		return response.body(new LoginResponse(body.client(), login.session(), web ? null : login.token()));
+		return response.body(new LoginResponse(channel, login.session(), web ? null : login.token()));
 	}
 
 	@GetMapping("/v1/auth/session")
@@ -93,16 +93,18 @@ class AccountAccessController {
 	ResponseEntity<ReauthenticationResponse> createReauthentication(
 			@Valid @RequestBody ReauthenticationRequest body, HttpServletRequest request) {
 		var credential = credentials.credential(request, true);
-		if (body.password() == null || body.password().isBlank() || body.providerProof() != null) {
+		if ((body.password() == null) == (body.providerProof() == null)
+				|| (body.password() != null && body.password().isBlank())) {
 			throw RegistrationFailure.reauthenticationRequired();
 		}
-		var purpose = switch (body.purpose()) {
-			case "CHANGE_EMAIL" -> ReauthenticationPurpose.CHANGE_EMAIL;
-			case "CHANGE_ROLES" -> ReauthenticationPurpose.CHANGE_ROLES;
-			default -> throw RegistrationFailure.reauthenticationRequired();
-		};
+		ReauthenticationPurpose purpose;
+		try {
+			purpose = ReauthenticationPurpose.valueOf(body.purpose());
+		} catch (IllegalArgumentException failure) {
+			throw RegistrationFailure.reauthenticationRequired();
+		}
 		limits.check("reauthentication", request.getRemoteAddr(), credential.token(), 120, 20);
-		String proof = recovery.createReauthentication(credential, body.password(), purpose);
+		String proof = recovery.createReauthentication(credential, body.password(), body.providerProof(), purpose);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ReauthenticationResponse(proof));
 	}
 
@@ -147,7 +149,7 @@ class AccountAccessController {
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
-	private String cookie(String token, Duration maxAge) {
+	private static String cookie(String token, Duration maxAge) {
 		var cookie = ResponseCookie.from(SESSION_COOKIE, token)
 				.httpOnly(true).secure(true).path("/").sameSite("Lax");
 		if (maxAge != null) {

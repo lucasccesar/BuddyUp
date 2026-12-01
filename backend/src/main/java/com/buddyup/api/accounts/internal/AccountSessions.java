@@ -44,14 +44,19 @@ class AccountSessions {
 		if (account == null || !matches) {
 			throw RegistrationFailure.invalidProof();
 		}
+		return issueLogin(account.id(), "ACTIVE", account.epoch(), channel, rememberMe);
+	}
+
+	Login issueLogin(UUID accountId, String stage, long epoch, Channel channel, boolean rememberMe) {
 		String token = secrets.newProof();
 		jdbc.update("""
 				insert into buddyup.account_session
 				    (id, account_id, token_digest, channel, remember_me, session_epoch, last_seen_at)
 				values (?, ?, ?, ?, ?, ?, ?)
-				""", UUID.randomUUID(), account.id(), secrets.proofDigest(token), channel.name(), rememberMe,
-				account.epoch(), OffsetDateTime.now(clock));
-		return new Login(token, new SessionContext(account.id(), "ACTIVE", rememberMe, staffRoles.roles(account.id()),
+				""", UUID.randomUUID(), accountId, secrets.proofDigest(token), channel.name(), rememberMe,
+				epoch, OffsetDateTime.now(clock));
+		return new Login(token, new SessionContext(accountId, stage, rememberMe,
+				"ACTIVE".equals(stage) ? staffRoles.roles(accountId) : List.of(),
 				channel == Channel.WEB ? csrf(token) : null));
 	}
 
@@ -94,7 +99,8 @@ class AccountSessions {
 			throw RegistrationFailure.sessionRequired();
 		}
 		var session = jdbc.query("""
-				select s.id, s.account_id, s.remember_me, a.state, a.email_normalized, a.password_hash,
+				select s.id, s.account_id, s.remember_me, a.state, a.email_normalized, a.email_verified_at is not null as verified,
+				    a.password_hash,
 				    s.revoked_at is not null or s.session_epoch <> a.session_epoch
 				        or a.state not in ('ACTIVE', 'PROFILE_REQUIRED') as revoked,
 				    not s.remember_me and s.last_seen_at <= ? as expired,
@@ -104,7 +110,7 @@ class AccountSessions {
 				where s.token_digest = ? and s.channel = ?
 				""", (row, index) -> new ActiveSession(row.getObject("id", UUID.class),
 				row.getObject("account_id", UUID.class), row.getBoolean("remember_me"), row.getString("state"),
-				row.getString("email_normalized"), row.getString("password_hash"), row.getBoolean("revoked"),
+				row.getString("email_normalized"), row.getBoolean("verified"), row.getString("password_hash"), row.getBoolean("revoked"),
 				row.getBoolean("expired"), List.of((String[]) row.getArray("roles").getArray())),
 				OffsetDateTime.now(clock).minusHours(24), secrets.proofDigest(credential.token()),
 				credential.channel().name()).stream().findFirst().orElseThrow(RegistrationFailure::sessionRequired);
@@ -134,7 +140,7 @@ class AccountSessions {
 
 	record Credential(String token, Channel channel) {}
 
-	record ActiveSession(UUID id, UUID accountId, boolean rememberMe, String stage, String email,
+	record ActiveSession(UUID id, UUID accountId, boolean rememberMe, String stage, String email, boolean emailVerified,
 			String passwordHash, boolean revoked, boolean expired, List<String> roles) {}
 
 	record SessionContext(UUID accountId, String accountStage, boolean rememberMe, List<String> roles,

@@ -18,6 +18,10 @@ final class RegistrationFailure extends RuntimeException {
 		return new RegistrationFailure(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_FAILED", 0);
 	}
 
+	static RegistrationFailure validationFailed() {
+		return new RegistrationFailure(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", 0);
+	}
+
 	static RegistrationFailure limited(long seconds) {
 		return new RegistrationFailure(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ATTEMPTS", seconds);
 	}

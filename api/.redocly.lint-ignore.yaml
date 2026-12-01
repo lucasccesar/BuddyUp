@@ -1,0 +1,5 @@
+# OAuth callbacks return the browser to the registered client with a 303 redirect.
+openapi.yaml:
+  operation-2xx-response:
+    - '#/paths/~1v1~1auth~1social~1google~1callback/get/responses'
+    - '#/paths/~1v1~1auth~1social~1apple~1callback/post/responses'

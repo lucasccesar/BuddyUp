@@ -25,9 +25,10 @@ class AccountRecovery {
 	private final Clock clock;
 	private final RegistrationConfiguration.Settings codes;
 	private final StaffAuthorization staff;
+	private final SocialAuthorization authorization;
 
 	AccountRecovery(JdbcTemplate jdbc, AccountSessions sessions, RegistrationSecrets secrets, PasswordEncoder passwords,
-			Clock clock, RegistrationConfiguration.Settings codes, StaffAuthorization staff) {
+			Clock clock, RegistrationConfiguration.Settings codes, StaffAuthorization staff, SocialAuthorization authorization) {
 		this.jdbc = jdbc;
 		this.sessions = sessions;
 		this.secrets = secrets;
@@ -35,6 +36,7 @@ class AccountRecovery {
 		this.clock = clock;
 		this.codes = codes;
 		this.staff = staff;
+		this.authorization = authorization;
 	}
 
 	@Transactional
@@ -82,18 +84,26 @@ class AccountRecovery {
 	}
 
 	@Transactional
-	String createReauthentication(Credential credential, String password, ReauthenticationPurpose purpose) {
+	String createReauthentication(Credential credential, String password, String providerProof, ReauthenticationPurpose purpose) {
+		var identity = providerProof == null ? null : authorization.consume(providerProof, null, credential.channel());
 		var session = requireActiveAccount(credential);
 		if (purpose == ReauthenticationPurpose.CHANGE_ROLES) {
 			if (credential.channel() != Channel.WEB) throw RegistrationFailure.forbidden("ROLE_FORBIDDEN");
 			staff.requirePermission(session.accountId(), StaffRole.OWNER);
 		}
-		if (session.passwordHash() == null || !passwords.matches(password, session.passwordHash())) {
-			throw RegistrationFailure.invalidProof();
+		if (password != null) {
+			if (!session.emailVerified() || session.passwordHash() == null || !passwords.matches(password, session.passwordHash())) {
+				throw RegistrationFailure.invalidProof();
+			}
+		} else {
+			boolean linked = Boolean.TRUE.equals(jdbc.queryForObject("""
+					select exists(select from buddyup.account_login_identity where account_id = ? and provider = ? and subject = ?)
+					""", Boolean.class, session.accountId(), identity.provider().id(), identity.subject()));
+			if (!linked) throw RegistrationFailure.invalidProof();
 		}
 		String proof = secrets.newProof();
 		OffsetDateTime now = OffsetDateTime.now(clock);
-		insertChallenge(UUID.randomUUID(), session.accountId(), session.id(), session.email(), purpose.challengeKind,
+		insertChallenge(UUID.randomUUID(), session.accountId(), session.id(), session.email(), purpose.challengeKind(),
 				secrets.proofDigest(proof), now, now.plusMinutes(5));
 		return proof;
 	}
@@ -103,8 +113,9 @@ class AccountRecovery {
 		var session = requireActiveAccount(credential);
 		OffsetDateTime now = OffsetDateTime.now(clock);
 		consumeReauthentication(session, ReauthenticationPurpose.CHANGE_EMAIL, proof, now);
-		if (Boolean.TRUE.equals(jdbc.queryForObject(
-				"select exists(select from buddyup.account where email_normalized = ?)", Boolean.class, newEmail))) {
+		if (Boolean.TRUE.equals(jdbc.queryForObject("""
+				select exists(select from buddyup.account where email_normalized = ? and (id <> ? or email_verified_at is not null))
+				""", Boolean.class, newEmail, session.accountId()))) {
 			throw RegistrationFailure.conflict("ACCOUNT_DATA_CONFLICT");
 		}
 		revokeChallenges(session.accountId(), now, "EMAIL_CHANGE");
@@ -144,10 +155,12 @@ class AccountRecovery {
 		revokeChallenges(session.accountId(), now, "PASSWORD_RESET");
 		revokeChallenges(session.accountId(), now, "REAUTH_CHANGE_EMAIL");
 		invalidateRoleProofs(session.accountId(), now);
-		jdbc.update("""
-				insert into buddyup.email_change_notice (id, previous_email, new_email, next_attempt_at)
-				values (?, ?, ?, ?)
-				""", UUID.randomUUID(), session.email(), challenge.email(), now);
+		if (session.emailVerified()) {
+			jdbc.update("""
+					insert into buddyup.email_change_notice (id, previous_email, new_email, next_attempt_at)
+					values (?, ?, ?, ?)
+					""", UUID.randomUUID(), session.email(), challenge.email(), now);
+		}
 		return true;
 	}
 
@@ -159,19 +172,27 @@ class AccountRecovery {
 	void consumeReauthentication(ActiveSession session, ReauthenticationPurpose purpose, String proof, OffsetDateTime now) {
 		int consumed = proof == null || !proof.matches("[A-Za-z0-9_-]{43}") ? 0 : jdbc.update("""
 				update buddyup.auth_challenge set consumed_at = ?
-				where kind = ? and account_id = ? and session_id = ? and email_normalized = ?
+				where kind = ? and account_id = ? and session_id = ? and email_normalized is not distinct from ?
 				  and secret_digest = ? and consumed_at is null and expires_at > ?
-				""", now, purpose.challengeKind, session.accountId(), session.id(), session.email(), secrets.proofDigest(proof), now);
+				""", now, purpose.challengeKind(), session.accountId(), session.id(), session.email(), secrets.proofDigest(proof), now);
 		if (consumed == 0) throw RegistrationFailure.reauthenticationRequired();
 	}
 
 	void invalidateRoleProofs(UUID accountId, OffsetDateTime now) {
-		revokeChallenges(accountId, now, ReauthenticationPurpose.CHANGE_ROLES.challengeKind);
+		revokeChallenges(accountId, now, ReauthenticationPurpose.CHANGE_ROLES.challengeKind());
 	}
 
-	private ActiveSession requireActiveAccount(Credential credential) {
+	void invalidateReauthentications(UUID accountId, OffsetDateTime now) {
+		jdbc.update("""
+				update buddyup.auth_challenge set consumed_at = ? where account_id = ? and consumed_at is null
+				and kind in ('REAUTH_CHANGE_EMAIL', 'REAUTH_CHANGE_ROLES', 'REAUTH_LINK_IDENTITY',
+				             'REAUTH_UNLINK_IDENTITY', 'REAUTH_SET_PASSWORD', 'REAUTH_DELETE_ACCOUNT')
+				""", now, accountId);
+	}
+
+	ActiveSession requireActiveAccount(Credential credential) {
 		var session = sessions.lockActive(credential);
-		if (!"ACTIVE".equals(session.stage()) || session.email() == null) {
+		if (!"ACTIVE".equals(session.stage())) {
 			throw RegistrationFailure.reauthenticationRequired();
 		}
 		return session;
@@ -196,12 +217,10 @@ class AccountRecovery {
 	record Delivery(UUID id, String email, String secret) {}
 
 	enum ReauthenticationPurpose {
-		CHANGE_EMAIL("REAUTH_CHANGE_EMAIL"), CHANGE_ROLES("REAUTH_CHANGE_ROLES");
+		CHANGE_EMAIL, CHANGE_ROLES, LINK_IDENTITY, UNLINK_IDENTITY, SET_PASSWORD, DELETE_ACCOUNT;
 
-		private final String challengeKind;
-
-		ReauthenticationPurpose(String challengeKind) {
-			this.challengeKind = challengeKind;
+		String challengeKind() {
+			return "REAUTH_" + name();
 		}
 	}
 

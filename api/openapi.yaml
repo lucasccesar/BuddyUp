@@ -95,8 +95,8 @@ paths:
       operationId: createReauthentication
       summary: Confirmar novamente o acesso para uma ação sensível
       description: >-
-        Aceita senha atual para CHANGE_EMAIL e, em sessão web de um Dono, para CHANGE_ROLES.
-        As outras finalidades e a confirmação por provedor permanecem planejadas.
+        Aceita senha atual ou prova de uma identidade vinculada à mesma conta e ao mesmo canal.
+        CHANGE_ROLES exige sessão web de um Dono. A prova vale por cinco minutos.
       security:
         - webSession: []
           csrfToken: []
@@ -120,7 +120,7 @@ paths:
         '400':
           $ref: '#/components/responses/RegistrationValidationFailed'
         '401':
-          description: Sessão ausente ou revogada, ou senha incorreta.
+          description: Sessão ausente ou revogada, senha incorreta ou prova de provedor inválida.
           content:
             application/problem+json:
               schema:
@@ -138,7 +138,8 @@ paths:
       tags: [Accounts]
       operationId: startSocialAuthorization
       summary: Iniciar verificação de identidade com Google ou Apple
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
+      description: O fluxo expira em dez minutos e vincula provedor, canal, estado, nonce e desafio S256.
       security: []
       requestBody:
         required: true
@@ -156,8 +157,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProviderFlow'
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '429':
           $ref: '#/components/responses/AttemptsLimited'
+        '503': { $ref: '#/components/responses/AccountAccessUnavailable' }
+  /v1/auth/social/google/callback:
+    get:
+      tags: [Accounts]
+      operationId: googleCallback
+      summary: Receber o retorno de autorização do Google
+      security: []
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '303': { $ref: '#/components/responses/SocialAuthorizationRedirect' }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '503': { $ref: '#/components/responses/AccountAccessUnavailable' }
+  /v1/auth/social/apple/callback:
+    post:
+      tags: [Accounts]
+      operationId: appleCallback
+      summary: Receber o formulário de autorização da Apple
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { type: string }
+                code: { type: string, writeOnly: true }
+                error: { type: string }
+      responses:
+        '303': { $ref: '#/components/responses/SocialAuthorizationRedirect' }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '503': { $ref: '#/components/responses/AccountAccessUnavailable' }
   /v1/auth/social/{provider}/proofs:
     parameters:
       - $ref: '#/components/parameters/IdentityProvider'
@@ -165,7 +204,8 @@ paths:
       tags: [Accounts]
       operationId: exchangeSocialAuthorization
       summary: Validar o código de autorização entregue pelo fluxo
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
+      description: Valida o código e o verificador do mesmo canal. A prova devolvida é de uso único e vale cinco minutos.
       security: []
       requestBody:
         required: true
@@ -183,10 +223,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProviderProof'
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
         '401':
           $ref: '#/components/responses/InvalidCredentials'
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '429':
           $ref: '#/components/responses/AttemptsLimited'
+        '503': { $ref: '#/components/responses/AccountAccessUnavailable' }
   /v1/auth/social/{provider}/login:
     parameters:
       - $ref: '#/components/parameters/IdentityProvider'
@@ -194,7 +237,8 @@ paths:
       tags: [Accounts]
       operationId: loginWithProvider
       summary: Entrar com identidade Google ou Apple validada
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
+      description: Um primeiro login sem conta vinculada pode devolver PROFILE_REQUIRED para completar o perfil.
       security: []
       requestBody:
         required: true
@@ -205,12 +249,15 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/SessionCreated'
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
         '401':
           $ref: '#/components/responses/InvalidCredentials'
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '409':
           $ref: '#/components/responses/AccountProofRequired'
         '429':
           $ref: '#/components/responses/AttemptsLimited'
+        '503': { $ref: '#/components/responses/AccountAccessUnavailable' }
   /v1/auth/registration/email-challenges:
     post:
       tags: [Accounts]
@@ -302,7 +349,7 @@ paths:
       tags: [Accounts]
       operationId: completeSocialProfile
       summary: Concluir o perfil após o primeiro login social
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
       security:
         - webSession: []
           csrfToken: []
@@ -316,10 +363,20 @@ paths:
       responses:
         '204':
           description: Perfil concluído e conta ativada.
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
         '401':
           $ref: '#/components/responses/SessionUnauthorized'
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '409':
-          $ref: '#/components/responses/AccountDataConflict'
+          description: Perfil já concluído ou nickname em uso.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              examples:
+                ACCOUNT_DATA_CONFLICT:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: ACCOUNT_DATA_CONFLICT }
+                NICKNAME_UNAVAILABLE:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: NICKNAME_UNAVAILABLE }
   /v1/auth/password-reset-requests:
     post:
       tags: [Accounts]
@@ -366,7 +423,7 @@ paths:
       tags: [Accounts]
       operationId: setFirstPassword
       summary: Configurar acesso por senha para uma conta criada por login social
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
       security:
         - webSession: []
           csrfToken: []
@@ -381,14 +438,14 @@ paths:
               type: object
               required: [password]
               properties:
-                password: { type: string, minLength: 1, writeOnly: true }
+                password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
       responses:
         '204':
           description: Acesso por e-mail e senha configurado para um endereço já confirmado.
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
         '401':
           $ref: '#/components/responses/SessionUnauthorized'
-        '403':
-          $ref: '#/components/responses/FreshAuthenticationRequired'
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '409':
           description: O e-mail ainda precisa ser confirmado ou a conta já tem senha cadastrada.
           content:
@@ -455,7 +512,7 @@ paths:
               $ref: '#/components/schemas/EmailConfirmation'
       responses:
         '204':
-          description: Novo endereço validado e aviso ao endereço antigo agendado.
+          description: Novo endereço validado e aviso agendado quando havia um endereço anterior confirmado.
         '400':
           $ref: '#/components/responses/RegistrationValidationFailed'
         '401':
@@ -496,7 +553,7 @@ paths:
       tags: [Accounts]
       operationId: linkLoginIdentity
       summary: Vincular Google ou Apple à conta autenticada
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
       security:
         - webSession: []
           csrfToken: []
@@ -510,17 +567,20 @@ paths:
       responses:
         '204':
           description: Identidade vinculada, ou já vinculada à mesma conta.
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
         '401':
-          $ref: '#/components/responses/SessionUnauthorized'
-        '403':
-          $ref: '#/components/responses/FreshAuthenticationRequired'
+          description: Sessão ausente ou revogada, ou prova de provedor inválida.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '409':
           $ref: '#/components/responses/IdentityConflict'
     delete:
       tags: [Accounts]
       operationId: unlinkLoginIdentity
       summary: Desvincular método de login
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
       security:
         - webSession: []
           csrfToken: []
@@ -530,10 +590,10 @@ paths:
       responses:
         '204':
           description: Método desvinculado ou já ausente.
+        '400': { $ref: '#/components/responses/RegistrationValidationFailed' }
         '401':
           $ref: '#/components/responses/SessionUnauthorized'
-        '403':
-          $ref: '#/components/responses/FreshAuthenticationRequired'
+        '403': { $ref: '#/components/responses/AccountRequestForbidden' }
         '409':
           description: É necessário configurar outro método de login antes de remover o último.
           content:
@@ -2313,6 +2373,14 @@ components:
       description: 'Cookie de navegador __Host-buddyup_session com Secure, HttpOnly, Path=/ e SameSite=Lax.'
       schema: { type: string }
   responses:
+    SocialAuthorizationRedirect:
+      description: Retorna ao destino cadastrado para o canal. O fragmento contém flowId e exchangeCode, ou flowId e error após uma recusa.
+      headers:
+        Location:
+          schema: { type: string, format: uri }
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+        Referrer-Policy:
+          schema: { type: string, const: no-referrer }
     CatalogAdminInvalidRequest:
       description: Identificador, motivo ou paginação em formato inválido.
       content:
@@ -2414,6 +2482,8 @@ components:
           examples:
             ACCOUNT_PROOF_REQUIRED:
               value: { type: 'about:blank', title: Conflict, status: 409, code: ACCOUNT_PROOF_REQUIRED }
+            IDENTITY_ALREADY_LINKED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: IDENTITY_ALREADY_LINKED }
     IdentityConflict:
       description: Identidade vinculada a outra conta ou conta já vinculada a outra identidade do mesmo provedor.
       content:
@@ -2823,8 +2893,8 @@ components:
       type: object
       required: [flowId, exchangeCode, codeVerifier]
       properties:
-        flowId: { type: string, minLength: 1 }
-        exchangeCode: { type: string, minLength: 1, writeOnly: true }
+        flowId: { type: string, format: uuid, minLength: 1 }
+        exchangeCode: { type: string, minLength: 1, maxLength: 4096, writeOnly: true }
         codeVerifier: { type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$', writeOnly: true }
     ProviderProof:
       type: object
@@ -2934,18 +3004,7 @@ components:
       properties:
         registrationToken: { type: string, minLength: 1 }
     RequiredProfile:
-      type: object
-      required: [name, nickname, region, languages, confirmsAdultAge]
-      properties:
-        name: { type: string, minLength: 1 }
-        nickname: { type: string, minLength: 1 }
-        region: { type: string, minLength: 1 }
-        languages:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items: { type: string, minLength: 1 }
-        confirmsAdultAge: { type: boolean, const: true }
+      $ref: '#/components/schemas/EmailRegistrationProfile'
     EmailRegistration:
       type: object
       required: [registrationToken, password, profile]

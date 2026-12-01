@@ -53,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Confirmar novamente o acesso para uma ação sensível
-         * @description Aceita senha atual para CHANGE_EMAIL e, em sessão web de um Dono, para CHANGE_ROLES. As outras finalidades e a confirmação por provedor permanecem planejadas.
+         * @description Aceita senha atual ou prova de uma identidade vinculada à mesma conta e ao mesmo canal. CHANGE_ROLES exige sessão web de um Dono. A prova vale por cinco minutos.
          */
         post: operations["createReauthentication"];
         delete?: never;
@@ -73,8 +73,45 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Iniciar verificação de identidade com Google ou Apple */
+        /**
+         * Iniciar verificação de identidade com Google ou Apple
+         * @description O fluxo expira em dez minutos e vincula provedor, canal, estado, nonce e desafio S256.
+         */
         post: operations["startSocialAuthorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/social/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Receber o retorno de autorização do Google */
+        get: operations["googleCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/social/apple/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receber o formulário de autorização da Apple */
+        post: operations["appleCallback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -92,7 +129,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Validar o código de autorização entregue pelo fluxo */
+        /**
+         * Validar o código de autorização entregue pelo fluxo
+         * @description Valida o código e o verificador do mesmo canal. A prova devolvida é de uso único e vale cinco minutos.
+         */
         post: operations["exchangeSocialAuthorization"];
         delete?: never;
         options?: never;
@@ -111,7 +151,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Entrar com identidade Google ou Apple validada */
+        /**
+         * Entrar com identidade Google ou Apple validada
+         * @description Um primeiro login sem conta vinculada pode devolver PROFILE_REQUIRED para completar o perfil.
+         */
         post: operations["loginWithProvider"];
         delete?: never;
         options?: never;
@@ -1272,6 +1315,7 @@ export interface components {
             authorizationUrl: string;
         };
         ProviderProofRequest: {
+            /** Format: uuid */
             flowId: string;
             exchangeCode: string;
             codeVerifier: string;
@@ -1345,14 +1389,7 @@ export interface components {
         RegistrationProof: {
             registrationToken: string;
         };
-        RequiredProfile: {
-            name: string;
-            nickname: string;
-            region: string;
-            languages: string[];
-            /** @constant */
-            confirmsAdultAge: true;
-        };
+        RequiredProfile: components["schemas"]["EmailRegistrationProfile"];
         EmailRegistration: {
             registrationToken: string;
             password: string;
@@ -1839,6 +1876,16 @@ export interface components {
         };
     };
     responses: {
+        /** @description Retorna ao destino cadastrado para o canal. O fragmento contém flowId e exchangeCode, ou flowId e error após uma recusa. */
+        SocialAuthorizationRedirect: {
+            headers: {
+                Location?: string;
+                "Cache-Control": components["headers"]["NoStore"];
+                "Referrer-Policy"?: "no-referrer";
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description Identificador, motivo ou paginação em formato inválido. */
         CatalogAdminInvalidRequest: {
             headers: {
@@ -2431,7 +2478,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["RegistrationValidationFailed"];
-            /** @description Sessão ausente ou revogada, ou senha incorreta. */
+            /** @description Sessão ausente ou revogada, senha incorreta ou prova de provedor inválida. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2470,7 +2517,50 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderFlow"];
                 };
             };
+            400: components["responses"]["RegistrationValidationFailed"];
+            403: components["responses"]["AccountRequestForbidden"];
             429: components["responses"]["AttemptsLimited"];
+            503: components["responses"]["AccountAccessUnavailable"];
+        };
+    };
+    googleCallback: {
+        parameters: {
+            query: {
+                state: string;
+                code?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            303: components["responses"]["SocialAuthorizationRedirect"];
+            401: components["responses"]["InvalidCredentials"];
+            503: components["responses"]["AccountAccessUnavailable"];
+        };
+    };
+    appleCallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    state: string;
+                    code?: string;
+                    error?: string;
+                };
+            };
+        };
+        responses: {
+            303: components["responses"]["SocialAuthorizationRedirect"];
+            401: components["responses"]["InvalidCredentials"];
+            503: components["responses"]["AccountAccessUnavailable"];
         };
     };
     exchangeSocialAuthorization: {
@@ -2498,8 +2588,11 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderProof"];
                 };
             };
+            400: components["responses"]["RegistrationValidationFailed"];
             401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["AccountRequestForbidden"];
             429: components["responses"]["AttemptsLimited"];
+            503: components["responses"]["AccountAccessUnavailable"];
         };
     };
     loginWithProvider: {
@@ -2518,9 +2611,12 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["SessionCreated"];
+            400: components["responses"]["RegistrationValidationFailed"];
             401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["AccountRequestForbidden"];
             409: components["responses"]["AccountProofRequired"];
             429: components["responses"]["AttemptsLimited"];
+            503: components["responses"]["AccountAccessUnavailable"];
         };
     };
     startEmailRegistration: {
@@ -2632,8 +2728,18 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["RegistrationValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
-            409: components["responses"]["AccountDataConflict"];
+            403: components["responses"]["AccountRequestForbidden"];
+            /** @description Perfil já concluído ou nickname em uso. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
         };
     };
     requestPasswordReset: {
@@ -2709,8 +2815,9 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["RegistrationValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
-            403: components["responses"]["FreshAuthenticationRequired"];
+            403: components["responses"]["AccountRequestForbidden"];
             /** @description O e-mail ainda precisa ser confirmado ou a conta já tem senha cadastrada. */
             409: {
                 headers: {
@@ -2767,7 +2874,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Novo endereço validado e aviso ao endereço antigo agendado. */
+            /** @description Novo endereço validado e aviso agendado quando havia um endereço anterior confirmado. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2833,8 +2940,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["SessionUnauthorized"];
-            403: components["responses"]["FreshAuthenticationRequired"];
+            400: components["responses"]["RegistrationValidationFailed"];
+            /** @description Sessão ausente ou revogada, ou prova de provedor inválida. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            403: components["responses"]["AccountRequestForbidden"];
             409: components["responses"]["IdentityConflict"];
         };
     };
@@ -2858,8 +2974,9 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["RegistrationValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
-            403: components["responses"]["FreshAuthenticationRequired"];
+            403: components["responses"]["AccountRequestForbidden"];
             /** @description É necessário configurar outro método de login antes de remover o último. */
             409: {
                 headers: {
