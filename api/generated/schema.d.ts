@@ -1211,10 +1211,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chats/{interactionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar a janela de uma conversa
+         * @description Acesso exclusivo aos dois participantes. A conversa fica disponível para leitura por 30 minutos após o fechamento.
+         */
+        get: operations["getChat"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chats/{interactionId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar mensagens da conversa
+         * @description Retorna mensagens em ordem crescente de envio. Mensagens excluídas permanecem na sequência com texto nulo.
+         */
+        get: operations["listChatMessages"];
+        put?: never;
+        /**
+         * Enviar mensagem de texto
+         * @description Envio disponível enquanto a conversa estiver aberta. Reutilizar o mesmo ID da mensagem na conversa com a mesma autoria retorna a mensagem atual sem duplicar o envio.
+         */
+        post: operations["sendChatMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chats/{interactionId}/messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        /** Consultar uma mensagem da conversa */
+        get: operations["getChatMessage"];
+        put?: never;
+        post?: never;
+        /** Excluir o texto de uma mensagem própria na conversa aberta */
+        delete: operations["deleteChatMessage"];
+        options?: never;
+        head?: never;
+        /** Editar uma mensagem própria na conversa aberta */
+        patch: operations["editChatMessage"];
+        trace?: never;
+    };
+    "/v1/chats/{interactionId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Receber atualizações de uma conversa
+         * @description Fluxo SSE com eventos `ready`, `resource.changed`, `window.changed` e `reset`. Os dados de cada evento contêm apenas `resourceId`.
+         *     Consulte a conversa e as mensagens por REST. As alterações de mensagens ficam disponíveis para recuperação por uma hora, enquanto houver acesso à conversa.
+         *     Se receber `reset` ou `409 REPLAY_REQUIRED`, consulte o estado atual e abra uma inscrição sem cursor.
+         */
+        get: operations["streamChatEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ChatWindow: {
+            /** Format: uuid */
+            interactionId: string;
+            /** Format: date-time */
+            closesAt: string;
+            /** Format: date-time */
+            visibleUntil: string;
+            writable: boolean;
+        };
+        ChatMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            authorId: string;
+            /** Format: int64 */
+            position: number;
+            /** Format: int64 */
+            revision: number;
+            text: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            editedAt: string | null;
+            /** Format: date-time */
+            deletedAt: string | null;
+        };
+        ChatMessagePage: {
+            items: components["schemas"]["ChatMessage"][];
+            /** Format: int64 */
+            nextAfter: number | null;
+        };
+        SendChatMessage: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+        };
+        EditChatMessage: {
+            text: string;
+        };
         CatalogChangeReason: {
             reason: string;
         };
@@ -1879,6 +2012,109 @@ export interface components {
         };
     };
     responses: {
+        /** @description Identificador, cursor, paginação, JSON ou conteúdo da mensagem inválido. */
+        ChatInvalidRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Operação permitida apenas à pessoa autora da mensagem com sessão e credenciais válidas. */
+        ChatForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Forbidden",
+                 *       "status": 403,
+                 *       "code": "ACTION_FORBIDDEN"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Conversa invisível ou inexistente, ou mensagem inexistente na conversa. */
+        ChatNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Conversa em modo de leitura, mensagem excluída, identificador usado por outra autoria ou cursor sem histórico recuperável. */
+        ChatConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description O corpo deve ser JSON com mensagem de texto. */
+        ChatUnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Unsupported Media Type",
+                 *       "status": 415,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Falha inesperada ao processar a conversa. */
+        ChatUnexpected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Internal Server Error",
+                 *       "status": 500,
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Limite de inscrições simultâneas atingido. Tente novamente em instantes. */
+        ChatStreamUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Service Unavailable",
+                 *       "status": 503,
+                 *       "code": "STREAM_UNAVAILABLE"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
         /** @description Retorna ao destino cadastrado para o canal. O fragmento contém flowId e exchangeCode, ou flowId e error após uma recusa. */
         SocialAuthorizationRedirect: {
             headers: {
@@ -4660,6 +4896,226 @@ export interface operations {
             404: components["responses"]["FriendshipNotFound"];
             409: components["responses"]["FriendshipStateConflict"];
             500: components["responses"]["FriendshipUnexpected"];
+        };
+    };
+    getChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Janela atual da conversa. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatWindow"];
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    listChatMessages: {
+        parameters: {
+            query?: {
+                /** @description Posição exclusiva da última mensagem da página anterior. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de mensagens. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessagePage"];
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    sendChatMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendChatMessage"];
+            };
+        };
+        responses: {
+            /** @description Mensagem enviada ou recuperada após reenvio do mesmo ID. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessage"];
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            409: components["responses"]["ChatConflict"];
+            415: components["responses"]["ChatUnsupportedMediaType"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    getChatMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Estado atual da mensagem. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessage"];
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    deleteChatMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Texto removido. Repetir a exclusão enquanto a conversa estiver aberta retorna o mesmo resultado. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ChatForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            409: components["responses"]["ChatConflict"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    editChatMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditChatMessage"];
+            };
+        };
+        responses: {
+            /** @description Estado atual da mensagem após a edição. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessage"];
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ChatForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            409: components["responses"]["ChatConflict"];
+            415: components["responses"]["ChatUnsupportedMediaType"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    streamChatEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Cursor retornado em `ready` ou `resource.changed`. */
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conexão SSE enquanto a inscrição está autorizada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            409: components["responses"]["ChatConflict"];
+            500: components["responses"]["ChatUnexpected"];
+            503: components["responses"]["ChatStreamUnavailable"];
         };
     };
 }

@@ -100,13 +100,16 @@ class ApplicationRepository {
 
 	void requireReconfirmation(List<UUID> ids, OffsetDateTime expiresAt) {
 		updateApplications("""
-				update buddyup.spot_application set status = 'RECONFIRMATION_REQUIRED', expires_at = ?, close_reason = null, closed_at = null
+				update buddyup.spot_application set status = 'RECONFIRMATION_REQUIRED', expires_at = ?, close_reason = null
 				where id = any(?) and status = 'CLOSED' and close_reason = 'SLOT_FILLED'
 				""", ids, expiresAt);
 	}
 
 	void reconfirm(UUID id) {
-		jdbc.update("update buddyup.spot_application set status = 'PENDING' where id = ? and status = 'RECONFIRMATION_REQUIRED'", id);
+		jdbc.update("""
+				update buddyup.spot_application set status = 'PENDING', closed_at = null
+				where id = ? and status = 'RECONFIRMATION_REQUIRED'
+				""", id);
 	}
 
 	private void updateApplications(String sql, List<UUID> ids, OffsetDateTime time) {

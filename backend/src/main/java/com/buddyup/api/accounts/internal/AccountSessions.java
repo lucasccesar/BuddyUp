@@ -68,6 +68,12 @@ class AccountSessions {
 				credential.channel() == Channel.WEB ? csrf(credential.token()) : null);
 	}
 
+	UUID subscriptionAccount(Credential credential) {
+		var session = require(credential);
+		if (!"ACTIVE".equals(session.stage())) throw RegistrationFailure.forbidden("PROFILE_REQUIRED");
+		return session.accountId();
+	}
+
 	@Transactional
 	void logout(Credential credential) {
 		var session = lockActive(credential);

@@ -1,6 +1,7 @@
 package com.buddyup.api.accounts.internal;
 
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,6 +36,12 @@ class AccountCredentials implements ActiveAccountSession {
 		var current = sessions.current(credential);
 		if (!"ACTIVE".equals(current.accountStage())) throw RegistrationFailure.forbidden("PROFILE_REQUIRED");
 		return current.accountId();
+	}
+
+	@Override
+	public Supplier<UUID> subscriptionAccount(HttpServletRequest request) {
+		Credential credential = credential(request, false);
+		return () -> sessions.subscriptionAccount(credential);
 	}
 
 	Credential credential(HttpServletRequest request, boolean command) {

@@ -9,7 +9,7 @@
 - [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34), [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35) e [ESP-07 / #36](https://github.com/lucasccesar/BuddyUp/issues/36) detalham convites e recrutamento recorrente.
 - [ESP-08 / #37](https://github.com/lucasccesar/BuddyUp/issues/37) define lembrete, renovação e efeitos de remoção de jogo ou desativação de modo. O [contrato HTTP](../api/openapi.yaml) define os códigos `SLOT_UNAVAILABLE` e `INCOMPATIBLE_REQUIREMENTS` para o aceite.
 
-O contrato cobre operações autenticadas. Perfis e publicações são visíveis apenas a pessoas conectadas. Comandos no navegador exigem sessão e prova CSRF; no aplicativo, sessão nativa. Listagem, filtros, busca, notificações e transporte do chat continuam nas issues próprias. O servidor aplica autorização e revalida o estado no instante de cada comando.
+O contrato cobre operações autenticadas. Perfis e publicações são visíveis apenas a pessoas conectadas. Comandos no navegador exigem sessão e prova CSRF; no aplicativo, sessão nativa. O servidor aplica autorização e revalida o estado no instante de cada comando. Consulte os prazos implementados em [Chat de Encontros](chat.md).
 
 ## Quatro recursos, sem confundir seus prazos
 
@@ -28,7 +28,7 @@ Uma publicação usa `modeId` ativo e posições vinculadas ao modo. Para modos 
 
 `InvitationService` exige que o prazo da disponibilidade esteja vigente ao criar o convite. O convite direto verifica o jogo e o convite com vaga verifica a publicação do remetente e sua posição. O destinatário pode aceitar ou recusar, e o remetente pode cancelar. O aceite encerra os itens de disponibilidade ainda ativos e os outros convites pontuais pendentes do destinatário, inclusive de outros jogos. Um convite com vaga também ocupa a posição na mesma transação. Encerrar a publicação fecha os convites vinculados e preserva os diretos.
 
-Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indicadas como disponíveis no [OpenAPI](../api/openapi.yaml). Comandos do site usam cookie e CSRF, e comandos do app usam sessão nativa. O chat do convite depende da entrega da #49.
+Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indicadas como disponíveis no [OpenAPI](../api/openapi.yaml). Comandos do site usam cookie e CSRF, e comandos do app usam sessão nativa. O convite dá acesso ao [chat](chat.md) pela própria interação.
 
 ### Dependência do catálogo e do perfil
 
@@ -61,7 +61,7 @@ Em requisitos que oferecem várias plataformas, ranks ou servidores, uma opção
 | Candidatura recorrente | Conversa privada por candidatura; fecha 30 min após o aceite ou a recusa. |
 | Convite direto pontual | Conversa dura 30 min desde o envio do convite. |
 
-Uma conversa encerrada continua visível por 30 min, mas não aceita novas mensagens. O transporte em tempo real e a retenção são definidos em [CHAT-01 / #48](https://github.com/lucasccesar/BuddyUp/issues/48) e [CHAT-02 / #49](https://github.com/lucasccesar/BuddyUp/issues/49); a #30 fornece somente os estados e os prazos para esses contratos.
+Uma conversa encerrada continua visível para leitura por 30 min. O [guia do chat](chat.md) documenta a implementação, incluindo convites recorrentes, exclusão de conta e retenção.
 
 ## Operações HTTP propostas
 
@@ -101,7 +101,7 @@ A #33 aplica RF-013 e RF-014 em `ApplicationService` e `SpotDepartureService`. U
 
 A saída de quem foi aceito ou a remoção pelo autor libera a posição. Se a vaga ainda estiver aberta, o prazo continua o mesmo. Uma vaga lotada pode reabrir por 20 minutos se a saída ocorrer até 30 minutos após aquele aceite e o autor ainda puder manter o anúncio aberto naquele jogo. Quando já há outra vaga aberta no jogo, a vaga anterior fica expirada após a saída. A API devolve zero posições abertas para publicações expiradas.
 
-Pedidos fechados por lotação passam a `RECONFIRMATION_REQUIRED` quando voltam a ter pelo menos uma opção compatível. A pessoa candidata tem até o novo vencimento para reconfirmar e voltar a `PENDING`. O servidor registra avisos de remoção e reconfirmação na mesma transação da mudança. A consulta à caixa de avisos e os canais de entrega pertencem à #46. O chat permanece no escopo da #49.
+Pedidos fechados por lotação passam a `RECONFIRMATION_REQUIRED` quando voltam a ter pelo menos uma opção compatível. A pessoa candidata tem até o novo vencimento para reconfirmar e voltar a `PENDING`, reabrindo a conversa. O servidor registra avisos de remoção e reconfirmação na mesma transação da mudança. A consulta à caixa de avisos e os canais de entrega pertencem à #46.
 
 O site e o app podem enviar candidaturas pontuais pela rota de candidaturas já publicada no [OpenAPI](../api/openapi.yaml). As versões instaladas podem continuar usando as mesmas rotas e campos de convites e do recrutamento recorrente. Para exibir a reconfirmação pontual, o cliente trata `RECONFIRMATION_REQUIRED` e chama `/reconfirm`.
 
@@ -121,7 +121,7 @@ A #36 aplica RF-018 em `AvailabilityService` e `InvitationService`. A disponibil
 
 O aceite ocupa a posição, encerra a busca recorrente ativa e fecha os demais convites recorrentes pendentes daquele jogo na mesma transação. O filtro inclui convites feitos em ciclos anteriores de disponibilidade. Outros jogos e a busca para jogar agora seguem ativos conforme seus próprios prazos. Quando a posição fica lotada, candidaturas com outra posição compatível continuam pendentes.
 
-O site e o app podem usar `RECURRING_PLAYER` e `RECURRING_INVITATION` nas operações existentes. As versões instaladas continuam usando os campos já contratados para os convites pontuais. A implementação do chat pertence à #49. Consulte o [OpenAPI](../api/openapi.yaml).
+O site e o app podem usar `RECURRING_PLAYER` e `RECURRING_INVITATION` nas operações existentes. As versões instaladas continuam usando os campos já contratados para os convites pontuais. O convite dá acesso ao [chat](chat.md) pela própria interação. Consulte o [OpenAPI](../api/openapi.yaml).
 
 ### Lembretes, renovação e expiração no backend
 

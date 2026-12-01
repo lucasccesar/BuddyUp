@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -138,6 +139,65 @@ class RealtimeAcrossInstancesTest {
 		}
 	}
 
+	@Test
+	@DisplayName("[open] Should Deliver And Replay Real Chat Messages - When Switching Instances With A Browser Session")
+	void shouldDeliverAndReplayRealChatMessagesWhenSwitchingInstancesWithABrowserSession() throws Exception {
+		var encounter = encounter();
+		var interaction = encounter.interaction().id();
+		String chat = "/v1/chats/" + interaction;
+		var viewer = signIn(encounter.applicant().email(), "WEB");
+		var before = jdbc.queryForObject("""
+				update buddyup.account_session set last_seen_at = now() - interval '10 minutes'
+				where account_id = ? and channel = 'WEB' returning last_seen_at
+				""", OffsetDateTime.class, encounter.applicant().id());
+		String last;
+		try (var open = subscribe(chatEvents(second, chat, viewer, null))) {
+			assertChatFrame(open.read(), "ready", interaction, 0);
+			var sent = read(send(first, "POST", chat + "/messages", encounter.owner().headers(),
+					Map.of("id", UUID.randomUUID(), "text", "First message")), 201);
+			var live = open.read();
+			assertChatFrame(live, "resource.changed", interaction, 1);
+			last = live.id();
+			read(send(first, "PATCH", chat + "/messages/" + uuid(sent), encounter.owner().headers(),
+					Map.of("text", "Edited message")), 200);
+		}
+		read(send(second, "POST", chat + "/messages", encounter.applicant().headers(),
+				Map.of("id", UUID.randomUUID(), "text", "Second message")), 201);
+		try (var resumed = subscribe(chatEvents(first, chat, viewer, last))) {
+			assertChatFrame(resumed.read(), "ready", interaction, 1);
+			assertChatFrame(resumed.read(), "resource.changed", interaction, 2);
+			assertChatFrame(resumed.read(), "resource.changed", interaction, 3);
+		}
+		assertThat(jdbc.queryForObject("""
+				select last_seen_at from buddyup.account_session where account_id = ? and channel = 'WEB'
+				""", OffsetDateTime.class, encounter.applicant().id())).isEqualTo(before);
+	}
+
+	@Test
+	@DisplayName("[open] Should Reject Unknown And Expired Chat Cursors And End Revoked Streams - When Access Changes")
+	void shouldRejectUnknownAndExpiredChatCursorsAndEndRevokedStreamsWhenAccessChanges() throws Exception {
+		var encounter = encounter();
+		var interaction = encounter.interaction().id();
+		String chat = "/v1/chats/" + interaction;
+		var viewer = encounter.applicant().headers();
+		assertProblem(http.send(chatEvents(second, chat, Map.of(), null), HttpResponse.BodyHandlers.ofString()),
+				401, "SESSION_REQUIRED");
+		assertProblem(http.send(chatEvents(second, chat, player().headers(), null), HttpResponse.BodyHandlers.ofString()),
+				404, "CHAT_NOT_FOUND");
+		assertProblem(http.send(chatEvents(second, chat, viewer, "chat:" + UUID.randomUUID() + ":0"),
+				HttpResponse.BodyHandlers.ofString()), 400, "INVALID_REQUEST");
+		read(send(first, "POST", chat + "/messages", encounter.owner().headers(),
+				Map.of("id", UUID.randomUUID(), "text", "Old event")), 201);
+		jdbc.update("update buddyup.chat_change set occurred_at = now() - interval '2 hours' where interaction_id = ?", interaction);
+		assertProblem(http.send(chatEvents(second, chat, viewer, "chat:" + interaction + ":0"),
+				HttpResponse.BodyHandlers.ofString()), 409, "REPLAY_REQUIRED");
+		try (var open = subscribe(chatEvents(second, chat, viewer, null))) {
+			assertChatFrame(open.read(), "ready", interaction, 1);
+			assertThat(send(first, "DELETE", "/v1/auth/session", viewer, null).statusCode()).isEqualTo(204);
+			assertThat(open.read()).isNull();
+		}
+	}
+
 	private void assertDeliveryAndReplay(Topic topic, Map<String, String> writer, Map<String, String> viewer) throws Exception {
 		String lastSeen;
 		try (var stream = subscribe(second, topic, viewer, null)) {
@@ -229,7 +289,11 @@ class RealtimeAcrossInstancesTest {
 
 	private Stream subscribe(ConfigurableApplicationContext instance, Topic topic, Map<String, String> headers, String last)
 			throws Exception {
-		var response = http.send(eventRequest(instance, topic, headers, last), HttpResponse.BodyHandlers.ofInputStream());
+		return subscribe(eventRequest(instance, topic, headers, last));
+	}
+
+	private Stream subscribe(HttpRequest request) throws Exception {
+		var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
 		try {
 			assertThat(response.statusCode()).isEqualTo(200);
 			assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("text/event-stream");
@@ -238,6 +302,20 @@ class RealtimeAcrossInstancesTest {
 			response.body().close();
 			throw failure;
 		}
+	}
+
+	private HttpRequest chatEvents(ConfigurableApplicationContext instance, String chat, Map<String, String> headers,
+			String last) {
+		var request = request(instance, chat + "/events", headers).header("Accept", "text/event-stream");
+		if (last != null) request.header("Last-Event-ID", last);
+		return request.GET().build();
+	}
+
+	private void assertChatFrame(Frame frame, String type, UUID interaction, long position) {
+		assertThat(frame).isNotNull();
+		assertThat(frame.event()).isEqualTo(type);
+		assertThat(frame.id()).isEqualTo("chat:" + interaction + ":" + position);
+		assertThat(json.readTree(frame.data())).isEqualTo(json.valueToTree(Map.of("resourceId", interaction)));
 	}
 
 	private HttpResponse<String> events(ConfigurableApplicationContext instance, Topic topic, Map<String, String> headers,

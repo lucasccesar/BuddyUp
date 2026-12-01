@@ -20,6 +20,8 @@ tags:
     description: Pedidos e vínculos de amizade.
   - name: Recognition
     description: Elogios por jogo e contagens anônimas no perfil.
+  - name: Chat
+    description: Conversas privadas vinculadas a candidaturas e convites.
 paths:
   /v1/auth/login:
     post:
@@ -2357,6 +2359,208 @@ paths:
         '404': { $ref: '#/components/responses/FriendshipNotFound' }
         '409': { $ref: '#/components/responses/FriendshipStateConflict' }
         '500': { $ref: '#/components/responses/FriendshipUnexpected' }
+  /v1/chats/{interactionId}:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    get:
+      tags: [Chat]
+      operationId: getChat
+      summary: Consultar a janela de uma conversa
+      description: Acesso exclusivo aos dois participantes. A conversa fica disponível para leitura por 30 minutos após o fechamento.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Janela atual da conversa.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatWindow' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+  /v1/chats/{interactionId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    get:
+      tags: [Chat]
+      operationId: listChatMessages
+      summary: Listar mensagens da conversa
+      description: Retorna mensagens em ordem crescente de envio. Mensagens excluídas permanecem na sequência com texto nulo.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - name: after
+          in: query
+          description: Posição exclusiva da última mensagem da página anterior.
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Página de mensagens.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessagePage' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+    post:
+      tags: [Chat]
+      operationId: sendChatMessage
+      summary: Enviar mensagem de texto
+      description: Envio disponível enquanto a conversa estiver aberta. Reutilizar o mesmo ID da mensagem na conversa com a mesma autoria retorna a mensagem atual sem duplicar o envio.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendChatMessage' }
+      responses:
+        '201':
+          description: Mensagem enviada ou recuperada após reenvio do mesmo ID.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '409': { $ref: '#/components/responses/ChatConflict' }
+        '415': { $ref: '#/components/responses/ChatUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+  /v1/chats/{interactionId}/messages/{messageId}:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Chat]
+      operationId: getChatMessage
+      summary: Consultar uma mensagem da conversa
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Estado atual da mensagem.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+    patch:
+      tags: [Chat]
+      operationId: editChatMessage
+      summary: Editar uma mensagem própria na conversa aberta
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditChatMessage' }
+      responses:
+        '200':
+          description: Estado atual da mensagem após a edição.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ChatForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '409': { $ref: '#/components/responses/ChatConflict' }
+        '415': { $ref: '#/components/responses/ChatUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+    delete:
+      tags: [Chat]
+      operationId: deleteChatMessage
+      summary: Excluir o texto de uma mensagem própria na conversa aberta
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '204':
+          description: Texto removido. Repetir a exclusão enquanto a conversa estiver aberta retorna o mesmo resultado.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ChatForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '409': { $ref: '#/components/responses/ChatConflict' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+  /v1/chats/{interactionId}/events:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    get:
+      tags: [Chat]
+      operationId: streamChatEvents
+      summary: Receber atualizações de uma conversa
+      description: |
+        Fluxo SSE com eventos `ready`, `resource.changed`, `window.changed` e `reset`. Os dados de cada evento contêm apenas `resourceId`.
+        Consulte a conversa e as mensagens por REST. As alterações de mensagens ficam disponíveis para recuperação por uma hora, enquanto houver acesso à conversa.
+        Se receber `reset` ou `409 REPLAY_REQUIRED`, consulte o estado atual e abra uma inscrição sem cursor.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: Cursor retornado em `ready` ou `resource.changed`.
+          schema: { type: string, maxLength: 61 }
+      responses:
+        '200':
+          description: Conexão SSE enquanto a inscrição está autorizada.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '409': { $ref: '#/components/responses/ChatConflict' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+        '503': { $ref: '#/components/responses/ChatStreamUnavailable' }
 components:
   securitySchemes:
     webSession:
@@ -2382,6 +2586,60 @@ components:
       description: 'Cookie de navegador __Host-buddyup_session com Secure, HttpOnly, Path=/ e SameSite=Lax.'
       schema: { type: string }
   responses:
+    ChatInvalidRequest:
+      description: Identificador, cursor, paginação, JSON ou conteúdo da mensagem inválido.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Bad Request, status: 400, code: INVALID_REQUEST }
+    ChatForbidden:
+      description: Operação permitida apenas à pessoa autora da mensagem com sessão e credenciais válidas.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Forbidden, status: 403, code: ACTION_FORBIDDEN }
+    ChatNotFound:
+      description: Conversa invisível ou inexistente, ou mensagem inexistente na conversa.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            CHAT_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: CHAT_NOT_FOUND }
+            MESSAGE_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: MESSAGE_NOT_FOUND }
+    ChatConflict:
+      description: Conversa em modo de leitura, mensagem excluída, identificador usado por outra autoria ou cursor sem histórico recuperável.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            CHAT_READ_ONLY:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: CHAT_READ_ONLY }
+            MESSAGE_DELETED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: MESSAGE_DELETED }
+            MESSAGE_ID_CONFLICT:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: MESSAGE_ID_CONFLICT }
+            REPLAY_REQUIRED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: REPLAY_REQUIRED }
+    ChatUnsupportedMediaType:
+      description: O corpo deve ser JSON com mensagem de texto.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Unsupported Media Type, status: 415, code: INVALID_REQUEST }
+    ChatUnexpected:
+      description: Falha inesperada ao processar a conversa.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
+    ChatStreamUnavailable:
+      description: Limite de inscrições simultâneas atingido. Tente novamente em instantes.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Service Unavailable, status: 503, code: STREAM_UNAVAILABLE }
     SocialAuthorizationRedirect:
       description: Retorna ao destino cadastrado para o canal. O fragmento contém flowId e exchangeCode, ou flowId e error após uma recusa.
       headers:
@@ -2776,6 +3034,47 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    ChatWindow:
+      type: object
+      required: [interactionId, closesAt, visibleUntil, writable]
+      properties:
+        interactionId: { type: string, format: uuid }
+        closesAt: { type: string, format: date-time }
+        visibleUntil: { type: string, format: date-time }
+        writable: { type: boolean }
+    ChatMessage:
+      type: object
+      required: [id, authorId, position, revision, text, createdAt, editedAt, deletedAt]
+      properties:
+        id: { type: string, format: uuid }
+        authorId: { type: string, format: uuid }
+        position: { type: integer, format: int64, minimum: 1 }
+        revision: { type: integer, format: int64, minimum: 1 }
+        text: { type: [string, 'null'], maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: [string, 'null'], format: date-time }
+        deletedAt: { type: [string, 'null'], format: date-time }
+    ChatMessagePage:
+      type: object
+      required: [items, nextAfter]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ChatMessage' }
+        nextAfter: { type: [integer, 'null'], format: int64, minimum: 1 }
+    SendChatMessage:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties:
+        id: { type: string, format: uuid }
+        text: { type: string, minLength: 1, maxLength: 2000, pattern: '\S' }
+    EditChatMessage:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 2000, pattern: '\S' }
     CatalogChangeReason:
       type: object
       required: [reason]
