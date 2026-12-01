@@ -20,6 +20,10 @@ O BuddyUp usa um monólito modular Spring Boot. Os módulos são pacotes de prim
 - Coloque controllers, entidades JPA, repositórios e implementações em subpacotes internos do módulo. Cada módulo grava os dados sob sua responsabilidade. Para consultar ou acionar outro módulo, use a API exposta por ele. Para reagir a uma mudança, consuma um evento público.
 - Declare o fornecedor da API ou do evento em `allowedDependencies` no módulo consumidor. O teste `ModuleBoundariesTest` executa o Spring Modulith para detectar acessos a internos, dependências fora da lista e ciclos.
 
+### Atualizações em tempo real
+
+A #48 valida SSE com eventos ordenados por recurso no PostgreSQL. Instâncias independentes podem entregar o mesmo fluxo e retomar a leitura a partir do cursor obtido em qualquer instância. Consulte a decisão técnica, as regras de acesso e o teste reproduzível no [guia de tempo real](tempo-real.md).
+
 ## Persistência e migrações
 
 - Spring Data JPA com Hibernate é o padrão para repositórios. O Hibernate roda com `ddl-auto=validate`. O Flyway aplica as mudanças de estrutura antes da validação do Hibernate.
