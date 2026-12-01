@@ -25,6 +25,7 @@ class PublicationService {
 	private static final int SPOT_LIFETIME_MINUTES = 20;
 	private static final int RECRUITMENT_LIFETIME_DAYS = 7;
 	private final PublicationRepository repository;
+	private final DiscoveryRepository discovery;
 	private final InvitationRepository invitations;
 	private final PublicationRules rules;
 	private final MatchmakingCatalog catalog;
@@ -33,8 +34,9 @@ class PublicationService {
 	private final Clock clock;
 
 	PublicationService(PublicationRepository repository, InvitationRepository invitations, PublicationRules rules,
-			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, Clock clock) {
+			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, DiscoveryRepository discovery, Clock clock) {
 		this.repository = repository;
+		this.discovery = discovery;
 		this.invitations = invitations;
 		this.rules = rules;
 		this.catalog = catalog;
@@ -64,8 +66,11 @@ class PublicationService {
 	}
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-	PublicationView getPublication(UUID id) {
+	PublicationView getPublication(UUID viewer, UUID id) {
 		var publication = find(id, false).effectiveAt(now());
+		if (!discovery.canView(viewer, publication.ownerId())) {
+			throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
+		}
 		return PublicationView.from(publication, repository.positions(publication));
 	}
 
@@ -95,7 +100,7 @@ class PublicationService {
 		var now = now();
 		var publication = locked.effectiveAt(now);
 		if (publication.status() == PublicationStatus.OPEN || publication.status() == PublicationStatus.FULL) {
-			repository.close(publication);
+			repository.close(publication, now);
 			repository.closePendingApplications(publication, now);
 			invitations.closeForPublication(publication, now);
 			publication = repository.find(publication.kind(), id, false);

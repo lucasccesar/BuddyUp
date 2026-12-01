@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.ActivePlayers;
@@ -21,14 +22,16 @@ class AvailabilityService {
 	private static final int RECURRING_LIFETIME_DAYS = 7;
 	private static final int RECENT_DAYS = 7;
 	private final AvailabilityRepository availabilities;
+	private final DiscoveryRepository discovery;
 	private final InvitationRepository invitations;
 	private final ActivePlayers accounts;
 	private final CatalogProfileReferences catalog;
 	private final Clock clock;
 
 	AvailabilityService(AvailabilityRepository availabilities, InvitationRepository invitations,
-			ActivePlayers accounts, CatalogProfileReferences catalog, Clock clock) {
+			ActivePlayers accounts, CatalogProfileReferences catalog, DiscoveryRepository discovery, Clock clock) {
 		this.availabilities = availabilities;
+		this.discovery = discovery;
 		this.invitations = invitations;
 		this.accounts = accounts;
 		this.catalog = catalog;
@@ -61,8 +64,11 @@ class AvailabilityService {
 				.map(item -> item.effectiveAt(now)).toList());
 	}
 
-	Availability getAvailability(UUID id) {
-		return find(id).effectiveAt(now());
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	Availability getAvailability(UUID viewer, UUID id) {
+		var item = find(id);
+		if (!discovery.canView(viewer, item.playerId())) throw availabilityNotFound();
+		return item.effectiveAt(now());
 	}
 
 	@Transactional

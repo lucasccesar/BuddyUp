@@ -38,7 +38,7 @@ record Invitation(UUID id, InvitationKind kind, UUID availabilityId, UUID gameId
 	InteractionView viewAt(OffsetDateTime now, PublicationRow publication) {
 		var current = status;
 		String reason = closeReason;
-		var closed = closedAt;
+		var closed = status == InteractionStatus.CLOSED ? closedAt : null;
 		if (status == InteractionStatus.PENDING) {
 			if (publication != null && publication.expiresAt().isBefore(expiresAt)
 					&& publication.effectiveAt(now).status() == PublicationStatus.EXPIRED) {

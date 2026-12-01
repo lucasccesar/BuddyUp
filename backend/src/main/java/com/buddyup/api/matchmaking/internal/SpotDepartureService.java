@@ -102,7 +102,7 @@ class SpotDepartureService {
 		var current = publication.effectiveAt(now);
 		if (current.status() != PublicationStatus.FULL) {
 			if (current.status() != publication.status()) {
-				publications.markExpired(current);
+				publications.markExpired(current, now);
 			} else {
 				publications.revise(publication);
 			}
@@ -112,7 +112,7 @@ class SpotDepartureService {
 		var mode = ownerActive && !now.isAfter(participant.acceptedAt().plusMinutes(REOPEN_ELIGIBILITY_MINUTES))
 				? catalog.activeMode(publication.gameId(), publication.modeId()) : null;
 		if (mode == null || hasAnotherOpenPublication(publication, mode, now)) {
-			publications.markExpired(current);
+			publications.markExpired(current, now);
 			return publications.find(SPOT, publication.id(), false);
 		}
 

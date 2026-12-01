@@ -876,6 +876,100 @@ paths:
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
         '404': { $ref: '#/components/responses/ProfileGameNotFound' }
+  /v1/matchmaking/home:
+    get:
+      tags: [Matchmaking]
+      operationId: getHomeSummary
+      summary: Resumir Encontros nos jogos do próprio perfil
+      x-buddyup-implementation: implemented
+      description: >-
+        Para cada jogo ativo do perfil, conta publicações e disponibilidades visíveis nos quatro fluxos.
+        Os itens da própria pessoa e de contas bloqueadas em qualquer sentido ficam fora das contagens.
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Jogos ativos do perfil com contagens por fluxo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchmakingHome' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/matchmaking/discovery:
+    get:
+      tags: [Matchmaking]
+      operationId: searchDiscovery
+      summary: Buscar publicações ou disponibilidades visíveis
+      x-buddyup-implementation: implemented
+      description: >-
+        Lista itens vigentes de outras pessoas na área selecionada. Aplica filtros e bloqueios antes de paginar.
+        Ordena pela criação mais recente e desempata pelo ID.
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/DiscoveryKind' }
+        - name: gameId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: languages
+          in: query
+          style: form
+          explode: false
+          description: Lista de idiomas separados por vírgula. Basta o perfil informar um dos idiomas solicitados.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items:
+              type: string
+              maxLength: 35
+              pattern: '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'
+          example: [pt-BR, en-US]
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Página de itens visíveis no fluxo informado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiscoveryPage' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/matchmaking/activities:
+    get:
+      tags: [Matchmaking]
+      operationId: listOwnActivities
+      summary: Consultar as atividades da pessoa autenticada
+      x-buddyup-implementation: implemented
+      description: >-
+        Inclui publicações e disponibilidades próprias e interações das quais a pessoa participa.
+        Exibe itens em andamento e itens finalizados há menos de sete dias.
+        A ordenação usa o instante da finalização quando disponível e a criação nos demais casos,
+        com desempate por tipo e ID.
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Página do histórico da pessoa autenticada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchmakingActivityPage' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/publications:
     post:
       tags: [Matchmaking]
@@ -975,7 +1069,9 @@ paths:
       operationId: getPublication
       summary: Consultar publicação e posições atualizadas
       x-buddyup-implementation: implemented
-      description: O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação.
+      description: >-
+        O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação.
+        Publicações de contas inativas ou bloqueadas em qualquer sentido retornam 404.
       security:
         - webSession: []
         - nativeSession: []
@@ -1249,7 +1345,9 @@ paths:
       operationId: getAvailability
       summary: Consultar disponibilidade por jogo
       x-buddyup-implementation: implemented
-      description: Consulta um item pontual ou recorrente por ID com sessão autenticada.
+      description: >-
+        Consulta um item pontual ou recorrente por ID com sessão autenticada.
+        Itens de contas inativas ou bloqueadas em qualquer sentido retornam 404.
       security:
         - webSession: []
         - nativeSession: []
@@ -2889,6 +2987,74 @@ components:
         quantity: { type: integer, minimum: 1 }
         open: { type: integer, minimum: 0 }
         requirements: { $ref: '#/components/schemas/PositionRequirements' }
+    DiscoveryKind:
+      type: string
+      enum: [SPOT_GROUP, SPOT_PLAYER, RECURRING_RECRUITMENT, RECURRING_PLAYER]
+    DiscoveryItem:
+      type: object
+      required: [id, kind, playerId, gameId, modeId, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/DiscoveryKind' }
+        playerId: { type: string, format: uuid }
+        gameId: { type: string, format: uuid }
+        modeId:
+          type: [string, 'null']
+          format: uuid
+          description: Nulo para disponibilidades por jogo.
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    DiscoveryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DiscoveryItem' }
+        nextCursor: { type: [string, 'null'] }
+    MatchmakingHome:
+      type: object
+      required: [games]
+      properties:
+        games:
+          type: array
+          items: { $ref: '#/components/schemas/HomeGameSummary' }
+    HomeGameSummary:
+      type: object
+      required: [gameId, spotGroups, spotPlayers, recurringRecruitments, recurringPlayers]
+      properties:
+        gameId: { type: string, format: uuid }
+        spotGroups: { type: integer, minimum: 0 }
+        spotPlayers: { type: integer, minimum: 0 }
+        recurringRecruitments: { type: integer, minimum: 0 }
+        recurringPlayers: { type: integer, minimum: 0 }
+    MatchmakingActivity:
+      type: object
+      required: [id, kind, status, closeReason, gameId, createdAt, expiresAt, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          type: string
+          enum: [SPOT_GROUP, SPOT_PLAYER, RECURRING_RECRUITMENT, RECURRING_PLAYER, SPOT_APPLICATION, RECURRING_APPLICATION, SPOT_INVITATION, RECURRING_INVITATION]
+        status:
+          type: string
+          enum: [ACTIVE, OPEN, FULL, PENDING, ACCEPTED, DECLINED, CANCELLED, CLOSED, EXPIRED, RECONFIRMATION_REQUIRED]
+        closeReason: { type: [string, 'null'] }
+        gameId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        finishedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Instante do estado final para o histórico. Nulo enquanto o item está em andamento.
+    MatchmakingActivityPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/MatchmakingActivity' }
+        nextCursor: { type: [string, 'null'] }
     Publication:
       type: object
       required: [id, kind, ownerId, gameId, modeId, status, closeReason, positions, revision, createdAt, expiresAt]

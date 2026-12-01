@@ -42,8 +42,8 @@ class PublicationController {
 
 	@GetMapping("/{publicationId}")
 	ResponseEntity<PublicationView> getPublication(@PathVariable UUID publicationId, HttpServletRequest request) {
-		sessions.activeAccount(request, false);
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(publications.getPublication(publicationId));
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(publications.getPublication(sessions.activeAccount(request, false), publicationId));
 	}
 
 	@PatchMapping("/{publicationId}")
