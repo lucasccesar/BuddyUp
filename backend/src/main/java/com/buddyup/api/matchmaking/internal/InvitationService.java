@@ -22,9 +22,11 @@ import com.buddyup.api.catalog.CatalogProfileReferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 import com.buddyup.api.matchmaking.ConnectionAccepted;
+import com.buddyup.api.matchmaking.InvitationDelivery;
+import com.buddyup.api.matchmaking.InvitationNoticeRequested;
 
 @Service
-class InvitationService {
+class InvitationService implements InvitationDelivery {
 	private final InvitationRepository invitations;
 	private final AvailabilityRepository availabilities;
 	private final PublicationRepository publications;
@@ -36,11 +38,12 @@ class InvitationService {
 	private final MatchmakingProfiles profiles;
 	private final ApplicationEventPublisher events;
 	private final Clock clock;
+	private final DiscoveryRepository discovery;
 
 	InvitationService(InvitationRepository invitations, AvailabilityRepository availabilities,
 			PublicationRepository publications, ApplicationService applications, PublicationRules rules, ActivePlayers accounts,
 			CatalogProfileReferences games, MatchmakingCatalog catalog, MatchmakingProfiles profiles,
-			ApplicationEventPublisher events, Clock clock) {
+			ApplicationEventPublisher events, Clock clock, DiscoveryRepository discovery) {
 		this.invitations = invitations;
 		this.availabilities = availabilities;
 		this.publications = publications;
@@ -52,6 +55,7 @@ class InvitationService {
 		this.profiles = profiles;
 		this.events = events;
 		this.clock = clock;
+		this.discovery = discovery;
 	}
 
 	@Transactional
@@ -79,7 +83,28 @@ class InvitationService {
 				request.publicationId(), request.positionId(), InteractionStatus.PENDING, null, now, expiresAt,
 				null, null);
 		invitations.insert(invite);
+		var actionableUntil = publication != null && publication.expiresAt().isBefore(expiresAt)
+				? publication.expiresAt() : expiresAt;
+		events.publishEvent(new InvitationNoticeRequested(recipient, invite.id(), invite.publicationId(), now, actionableUntil));
 		return invite.viewAt(now, publication);
+	}
+
+	@Override
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	public boolean canAcceptInvitation(UUID recipient, UUID id) {
+		try {
+			var invite = visibleTo(recipient, id);
+			if (!invite.recipientId().equals(recipient)
+					|| !accounts.activePlayers(Set.of(recipient)).contains(recipient)
+					|| !discovery.canView(recipient, invite.inviterId())) return false;
+			var linked = publication(invite.kind(), invite.publicationId(), false);
+			var now = now();
+			checkPending(invite, linked, now);
+			checkEligibility(invite.gameId(), recipient, linked, invite.positionId(), now);
+			return true;
+		} catch (PublicationFailure unavailable) {
+			return false;
+		}
 	}
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

@@ -10,5 +10,9 @@ public interface ActiveAccountSession {
 
 	UUID activeWebAccount(HttpServletRequest request, boolean command);
 
+	NativeSession activeNativeSession(HttpServletRequest request);
+
 	Supplier<UUID> subscriptionAccount(HttpServletRequest request);
+
+	record NativeSession(UUID accountId, UUID sessionId) {}
 }

@@ -1393,10 +1393,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar a caixa de avisos da conta
+         * @description Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para obter seu estado atual e o motivo de encerramento.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/inbox/{notificationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        /** Consultar um aviso próprio pelo identificador recebido no push */
+        get: operations["getNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/inbox/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Marcar um aviso próprio como lido
+         * @description Repetir a operação conserva o instante da primeira leitura.
+         */
+        put: operations["markNotificationRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar preferências por tipo de aviso
+         * @description Push começa habilitado e e-mail começa desabilitado. A caixa recebe os avisos independentemente dessas preferências.
+         */
+        get: operations["listNotificationPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/preferences/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["NotificationKind"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Atualizar a preferência de entrega de um tipo de aviso */
+        put: operations["updateNotificationPreference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Vincular um dispositivo Expo à sessão nativa
+         * @description Repetir o registro devolve o mesmo identificador enquanto o token estiver cadastrado. Sessões encerradas deixam de receber push.
+         */
+        put: operations["registerNotificationDevice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/push-devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Desativar um dispositivo vinculado à sessão atual */
+        delete: operations["unregisterNotificationDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        NotificationKind: "INVITATION_RECEIVED" | "PARTICIPANT_REMOVED" | "APPLICATION_RECONFIRMATION_REQUIRED" | "PUBLICATION_EXPIRING" | "AVAILABILITY_EXPIRING" | "COMPLIMENT_REMINDER";
+        NotificationPreference: {
+            kind: components["schemas"]["NotificationKind"];
+            pushEnabled: boolean;
+            emailEnabled: boolean;
+        };
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["NotificationKind"];
+            /** Format: uuid */
+            interactionId: string | null;
+            /** Format: uuid */
+            publicationId: string | null;
+            /** Format: uuid */
+            availabilityId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Prazo registrado ao criar o aviso. Consulte o recurso para verificar se a ação continua disponível.
+             */
+            actionableUntil: string | null;
+            /** Format: date-time */
+            readAt: string | null;
+        };
+        NotificationPage: {
+            items: components["schemas"]["Notification"][];
+            nextCursor: string | null;
+        };
         /** @enum {string} */
         ModerationActionType: "HIDE_CONTENT" | "REMOVE_PUBLICATION" | "SUSPEND_ACCOUNT" | "REVIEW_AGE";
         /** @enum {string} */
@@ -2221,6 +2391,83 @@ export interface components {
         };
     };
     responses: {
+        /** @description Aviso inexistente ou indisponível para esta conta. */
+        NotificationNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "NOTIFICATION_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Corpo, identificador ou paginação inválidos. */
+        NotificationInvalidRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description O corpo deve ser JSON. */
+        NotificationUnsupported: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Unsupported Media Type",
+                 *       "status": 415,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Exige sessão ativa do app com perfil concluído e sem origem web. */
+        NotificationNativeForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Falha interna ao processar a solicitação. */
+        NotificationUnexpected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Internal Server Error",
+                 *       "status": 500,
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
         /** @description Corpo, motivo, identificador ou paginação inválidos. */
         ModerationInvalidRequest: {
             headers: {
@@ -5582,6 +5829,225 @@ export interface operations {
             };
             415: components["responses"]["ModerationUnsupportedMediaType"];
             500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de avisos, do mais recente ao mais antigo. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            400: components["responses"]["NotificationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            500: components["responses"]["NotificationUnexpected"];
+        };
+    };
+    getNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aviso vinculado à conta autenticada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            400: components["responses"]["NotificationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["NotificationNotFound"];
+            500: components["responses"]["NotificationUnexpected"];
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Leitura registrada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["NotificationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["NotificationNotFound"];
+            500: components["responses"]["NotificationUnexpected"];
+        };
+    };
+    listNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preferências por tipo de aviso. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreference"][];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            500: components["responses"]["NotificationUnexpected"];
+        };
+    };
+    updateNotificationPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["NotificationKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pushEnabled: boolean;
+                    emailEnabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Preferência gravada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreference"];
+                };
+            };
+            400: components["responses"]["NotificationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            415: components["responses"]["NotificationUnsupported"];
+            500: components["responses"]["NotificationUnexpected"];
+        };
+    };
+    registerNotificationDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Identificador do dispositivo vinculado. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["NotificationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NotificationNativeForbidden"];
+            /** @description Vínculo indisponível para esta sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Conflict",
+                     *       "status": 409,
+                     *       "code": "PUSH_DEVICE_UNAVAILABLE"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            415: components["responses"]["NotificationUnsupported"];
+            500: components["responses"]["NotificationUnexpected"];
+        };
+    };
+    unregisterNotificationDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Solicitação de desvínculo processada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["NotificationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NotificationNativeForbidden"];
+            500: components["responses"]["NotificationUnexpected"];
         };
     };
 }

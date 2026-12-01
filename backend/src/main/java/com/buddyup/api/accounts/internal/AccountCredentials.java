@@ -37,6 +37,15 @@ class AccountCredentials implements ActiveAccountSession {
 		return activeAccount(credential, command);
 	}
 
+	@Override
+	public NativeSession activeNativeSession(HttpServletRequest request) {
+		var credential = credential(request, false);
+		if (credential.channel() != Channel.MOBILE) throw RegistrationFailure.forbidden("NATIVE_SESSION_REQUIRED");
+		var session = sessions.lockActive(credential);
+		if (!"ACTIVE".equals(session.stage())) throw RegistrationFailure.forbidden("PROFILE_REQUIRED");
+		return new NativeSession(session.accountId(), session.id());
+	}
+
 	private UUID activeAccount(Credential credential, boolean command) {
 		if (command) {
 			var session = sessions.lockActive(credential);
