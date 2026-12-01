@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -20,6 +21,7 @@ import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
 import com.buddyup.api.catalog.CatalogProfileReferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
+import com.buddyup.api.matchmaking.ConnectionAccepted;
 
 @Service
 class InvitationService {
@@ -32,11 +34,13 @@ class InvitationService {
 	private final CatalogProfileReferences games;
 	private final MatchmakingCatalog catalog;
 	private final MatchmakingProfiles profiles;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
 	InvitationService(InvitationRepository invitations, AvailabilityRepository availabilities,
 			PublicationRepository publications, ApplicationService applications, PublicationRules rules, ActivePlayers accounts,
-			CatalogProfileReferences games, MatchmakingCatalog catalog, MatchmakingProfiles profiles, Clock clock) {
+			CatalogProfileReferences games, MatchmakingCatalog catalog, MatchmakingProfiles profiles,
+			ApplicationEventPublisher events, Clock clock) {
 		this.invitations = invitations;
 		this.availabilities = availabilities;
 		this.publications = publications;
@@ -46,6 +50,7 @@ class InvitationService {
 		this.games = games;
 		this.catalog = catalog;
 		this.profiles = profiles;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -106,6 +111,7 @@ class InvitationService {
 		}
 		invitations.transition(invite, InteractionStatus.ACCEPTED, null, now);
 		invitations.closeForOtherAcceptance(invite, now);
+		events.publishEvent(new ConnectionAccepted(id, now));
 		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED, warnings);
 	}
 

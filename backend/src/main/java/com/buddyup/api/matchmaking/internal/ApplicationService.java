@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -20,6 +21,7 @@ import com.buddyup.api.accounts.MatchmakingProfiles;
 import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
+import com.buddyup.api.matchmaking.ConnectionAccepted;
 
 @Service
 class ApplicationService {
@@ -29,16 +31,19 @@ class ApplicationService {
 	private final ActivePlayers accounts;
 	private final MatchmakingProfiles profiles;
 	private final MatchmakingCatalog catalog;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
 	ApplicationService(ApplicationRepository applications, PublicationRepository publications,
-			PublicationRules rules, ActivePlayers accounts, MatchmakingProfiles profiles, MatchmakingCatalog catalog, Clock clock) {
+			PublicationRules rules, ActivePlayers accounts, MatchmakingProfiles profiles, MatchmakingCatalog catalog,
+			ApplicationEventPublisher events, Clock clock) {
 		this.applications = applications;
 		this.publications = publications;
 		this.rules = rules;
 		this.accounts = accounts;
 		this.profiles = profiles;
 		this.catalog = catalog;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -100,6 +105,7 @@ class ApplicationService {
 		var eligible = eligiblePosition(current, app, positions, now);
 		applications.accept(app, eligible.position().id(), now);
 		occupyPosition(current, positions, eligible.position(), eligible.mode(), now);
+		events.publishEvent(new ConnectionAccepted(id, now));
 		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED,
 				rules.warnings(eligible.mode(), eligible.position(), eligible.profile()));
 	}

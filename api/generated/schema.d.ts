@@ -917,6 +917,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/interactions/{interactionId}/compliments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar opções de elogio para uma interação própria
+         * @description Retorna as categorias ativas do jogo, o prazo e o estado de envio da pessoa autenticada. O prazo começa no aceite e dura sete dias. Uma desistência ou remoção desabilita novos envios.
+         */
+        get: operations["getComplimentOptions"];
+        put?: never;
+        /**
+         * Enviar um elogio para a outra pessoa da interação
+         * @description Cada participante pode enviar uma vez por conexão aceita, com uma ou mais categorias ativas daquele jogo. A API identifica autor e destinatário pela sessão e pela interação.
+         */
+        post: operations["sendCompliment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/profiles/{playerId}/compliments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar as contagens anônimas de elogios de um perfil
+         * @description Retorna somente jogo, categoria e total recebido para um perfil ativo.
+         */
+        get: operations["getProfileCompliments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/friendships": {
         parameters: {
             query?: never;
@@ -1592,6 +1638,32 @@ export interface components {
             interaction: components["schemas"]["Interaction"];
             /** @description Estado atualizado; nulo para convite direto sem publicação. */
             publication: components["schemas"]["Publication"] | null;
+        };
+        /** @description Código estável de uma categoria configurada para o jogo. */
+        ComplimentCategoryCode: string;
+        CreateCompliment: {
+            categoryCodes: components["schemas"]["ComplimentCategoryCode"][];
+        };
+        ComplimentOptions: {
+            /** Format: uuid */
+            gameId: string;
+            canSend: boolean;
+            /** @description Indica se a pessoa autenticada já enviou o próprio elogio. */
+            sent: boolean;
+            /**
+             * Format: date-time
+             * @description Vencimento contado a partir do aceite. Nulo enquanto não houver aceite.
+             */
+            expiresAt: string | null;
+            categoryCodes: components["schemas"]["ComplimentCategoryCode"][];
+        };
+        ComplimentTotals: {
+            items: {
+                /** Format: uuid */
+                gameId: string;
+                categoryCode: components["schemas"]["ComplimentCategoryCode"];
+                count: number;
+            }[];
         };
         MatchmakingStateProblem: {
             /** Format: uri-reference */
@@ -3852,6 +3924,101 @@ export interface operations {
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    getComplimentOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Opções de elogio da pessoa autenticada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplimentOptions"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    sendCompliment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCompliment"];
+            };
+        };
+        responses: {
+            /** @description Elogio gravado. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["MatchmakingNotFound"];
+            /** @description A interação não está aceita, o prazo terminou ou a pessoa já enviou seu elogio. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    getProfileCompliments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Totais por jogo e categoria, inclusive lista vazia para quem ainda não recebeu elogios. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplimentTotals"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            404: components["responses"]["ProfileNotFound"];
             500: components["responses"]["MatchmakingUnexpected"];
         };
     };

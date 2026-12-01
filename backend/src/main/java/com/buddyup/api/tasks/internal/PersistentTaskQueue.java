@@ -29,13 +29,21 @@ class PersistentTaskQueue implements TaskQueue {
 	@Transactional
 	public UUID enqueue(String taskType, String deduplicationKey, JsonNode payload, TaskOrigin origin,
 			OffsetDateTime expiresAt) {
+		return enqueueAt(taskType, deduplicationKey, payload, origin, OffsetDateTime.now(clock), expiresAt);
+	}
+
+	@Override
+	@Transactional
+	public UUID enqueueAt(String taskType, String deduplicationKey, JsonNode payload, TaskOrigin origin,
+			OffsetDateTime availableAt, OffsetDateTime expiresAt) {
+		var now = OffsetDateTime.now(clock);
 		if (taskType == null || !taskType.matches("[a-z][a-z0-9._-]{0,99}")
 				|| deduplicationKey == null || deduplicationKey.isBlank() || deduplicationKey.length() > 200
-				|| payload == null || !payload.isObject() || expiresAt == null
-				|| !expiresAt.isAfter(OffsetDateTime.now(clock))) {
+				|| payload == null || !payload.isObject() || expiresAt == null || availableAt == null
+				|| !expiresAt.isAfter(now) || !expiresAt.isAfter(availableAt)) {
 			throw new IllegalArgumentException("Invalid task");
 		}
 		return repository.enqueue(taskType, deduplicationKey, json.writeValueAsString(payload), origin, expiresAt,
-				OffsetDateTime.now(clock));
+				availableAt.isAfter(now) ? availableAt : now, now);
 	}
 }
