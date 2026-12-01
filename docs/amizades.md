@@ -11,4 +11,12 @@ O requisito RF-025, implementado na [#54](https://github.com/lucasccesar/BuddyUp
 
 Site e app podem usar as rotas `/v1/friendships` do [OpenAPI](../api/openapi.yaml). No site, comandos exigem sessão por cookie, origem confiável e CSRF. No app, exigem sessão nativa. As versões já instaladas continuam usando as mesmas rotas existentes.
 
-O vínculo aceito permite identificar amigos para os avisos de novas atividades da [#55](https://github.com/lucasccesar/BuddyUp/issues/55). Chats seguem a regra da [#49](https://github.com/lucasccesar/BuddyUp/issues/49) e dependem de uma candidatura ou convite.
+## Bloqueio
+
+`PUT /v1/blocks/{playerId}` aplica RF-026 nos quatro fluxos de Encontros. O pedido de amizade pendente é cancelado e a amizade aceita é removida na mesma transação. A descoberta e o detalhe de perfis, publicações e disponibilidades deixam de mostrar a outra pessoa nos dois sentidos. Novos pedidos de amizade, candidaturas e convites entre o par recebem 404.
+
+Candidaturas pendentes ou aguardando reconfirmação e convites pendentes dentro do prazo passam a `CLOSED`. O servidor registra `PLAYER_BLOCKED` no banco e retorna `closeReason: null` nos detalhes e no histórico. O bloqueio preserva os aceites, as vagas ocupadas e as atividades abertas para terceiros. O chat deixa de aceitar escrita nos dois sentidos e conserva a janela de leitura já definida. A API mantém o histórico de interações acessível às pessoas participantes. Repetir o bloqueio conserva o instante original. [Issue #55](https://github.com/lucasccesar/BuddyUp/issues/55) · [Chat](chat.md)
+
+## Atividades de amigos
+
+RF-029 gera um aviso `FRIEND_ACTIVITY_OPENED` para cada amizade aceita ao criar uma publicação ou uma disponibilidade. Em uma criação com vários jogos, cada disponibilidade tem seu identificador e seu aviso. Edições, renovações e reaberturas preservam os avisos existentes. Antes de enviar pelo provedor, o backend consulta a mesma amizade e verifica se a atividade continua aberta. Remover a amizade ou bloquear a outra pessoa retira seus avisos de novas atividades da caixa e encerra as próximas tentativas. Um novo vínculo de amizade pode receber avisos das próximas atividades. [Notificações](notificacoes.md)

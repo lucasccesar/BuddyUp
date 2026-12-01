@@ -42,7 +42,7 @@ class ComplimentController {
 
 	@GetMapping("/profiles/{playerId}/compliments")
 	ResponseEntity<ComplimentTotals> getProfileCompliments(@PathVariable UUID playerId, HttpServletRequest request) {
-		sessions.activeAccount(request, false);
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(compliments.getProfileCompliments(playerId));
+		var viewer = sessions.activeAccount(request, false);
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(compliments.getProfileCompliments(viewer, playerId));
 	}
 }

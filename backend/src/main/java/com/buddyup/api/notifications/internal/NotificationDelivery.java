@@ -52,7 +52,7 @@ class NotificationDelivery {
 	}
 
 	void email(JsonNode payload) throws IOException {
-		var notice = notices.find(id(payload, "noticeId"));
+		var notice = notices.findForDelivery(id(payload, "noticeId"), OffsetDateTime.now(clock));
 		if (notice == null || notice.emailSentAt() != null
 				|| !notices.preference(notice.accountId(), notice.item().kind()).emailEnabled()) return;
 		String recipient = notices.verifiedEmail(notice.accountId());
@@ -71,7 +71,7 @@ class NotificationDelivery {
 	void push(JsonNode payload) throws IOException, InterruptedException {
 		var delivery = push.find(id(payload, "noticeId"), id(payload, "deviceId"));
 		if (delivery == null || delivery.state() != PushState.PENDING) return;
-		var notice = notices.find(delivery.noticeId());
+		var notice = notices.findForDelivery(delivery.noticeId(), OffsetDateTime.now(clock));
 		var device = notice == null ? null : push.activeDevice(notice.accountId(), delivery, OffsetDateTime.now(clock));
 		if (!pushEnabled || device == null || !notices.preference(notice.accountId(), notice.item().kind()).pushEnabled()
 				|| !actionable(notice)) {

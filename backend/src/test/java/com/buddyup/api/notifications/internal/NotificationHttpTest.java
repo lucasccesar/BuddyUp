@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -61,6 +63,8 @@ class NotificationHttpTest {
 	private static final String PASSWORD = "test-only-notification-password";
 	private static final String NOTICES = "/v1/notifications";
 	private static final String INVITE_PREFS = NOTICES + "/preferences/INVITATION_RECEIVED";
+	private static final String FRIEND_ACTIVITY = "FRIEND_ACTIVITY_OPENED";
+	private static final String ACTIVITY_JSON = "application/vnd.buddyup.notifications+json";
 	private static final PushStub expo = PushStub.start();
 
 	@Container
@@ -266,6 +270,231 @@ class NotificationHttpTest {
 		assertThat(expo.requests(token)).hasSize(1);
 	}
 
+	@Test
+	@DisplayName("[recordFriendActivity] Should Notify Each Accepted Friend Once Per Activity - When All Four Flows Open")
+	void shouldNotifyEachAcceptedFriendOncePerActivityWhenAllFourFlowsOpen() throws Exception {
+		Player otherFriend = player();
+		Player pending = player();
+		Player outsider = player();
+		befriend(sender, recipient);
+		befriend(otherFriend, sender);
+		String pendingLink = requestFriendship(sender, pending);
+		var spot = publication(sender, "SPOT_GROUP", 1);
+		var recruitment = publication(sender, "RECURRING_RECRUITMENT", 1);
+		var spotAvailability = availability(sender, "SPOT_PLAYER");
+		var recurringAvailability = availability(sender, "RECURRING_PLAYER");
+
+		for (var friend : List.of(recipient, otherFriend)) {
+			var response = sendWithFriendActivity("GET", NOTICES, null, friend);
+			assertThat(response.headers().firstValue("Content-Type")).contains(ACTIVITY_JSON);
+			assertThat(response.headers().allValues("Vary")).contains("Accept");
+			var items = read(response, 200).path("items").values();
+			assertThat(items).hasSize(4).allSatisfy(item -> {
+				assertThat(item.path("kind").asText()).isEqualTo(FRIEND_ACTIVITY);
+				assertThat(item.path("interactionId").isNull()).isTrue();
+			});
+			assertThat(items).extracting(item -> item.path("publicationId").asText(null))
+					.containsExactlyInAnyOrder(uuid(spot).toString(), uuid(recruitment).toString(), null, null);
+			assertThat(items).extracting(item -> item.path("availabilityId").asText(null))
+					.containsExactlyInAnyOrder(spotAvailability.toString(), recurringAvailability.toString(), null, null);
+		}
+		assertThat(inboxCount(pending)).isZero();
+		assertThat(inboxCount(outsider)).isZero();
+		assertThat(inboxCount(sender)).isZero();
+		assertThat(read(send("GET", NOTICES, null, recipient), 200).path("items").values()).isEmpty();
+		assertThat(read(send("GET", NOTICES + "/preferences", null, recipient), 200).values())
+				.noneMatch(preference -> FRIEND_ACTIVITY.equals(preference.path("kind").asText()));
+
+		read(send("POST", pendingLink + "/accept", null, pending), 200);
+		String recurringPath = "/v1/publications/" + uuid(recruitment);
+		read(send("POST", recurringPath + "/renew", null, sender), 200);
+		read(send("POST", recurringPath + "/close", null, sender), 200);
+		read(send("POST", recurringPath + "/reopen", null, sender), 200);
+		read(send("POST", "/v1/availabilities/" + spotAvailability + "/renew", null, sender), 200);
+		UUID app = application(spot, outsider);
+		read(send("POST", interaction(app) + "/accept", null, sender), 200);
+		read(send("POST", interaction(app) + "/leave", null, outsider), 200);
+		assertThat(inboxCount(recipient)).isEqualTo(4);
+		assertThat(inboxCount(otherFriend)).isEqualTo(4);
+		assertThat(inboxCount(pending)).isZero();
+	}
+
+	@Test
+	@DisplayName("[blockPlayer] Should Close Pending Interactions And Preserve The Accepted Spot - When One Friend Blocks The Other")
+	void shouldClosePendingInteractionsAndPreserveAcceptedSpotWhenOneFriendBlocksTheOther() throws Exception {
+		String friendship = befriend(sender, recipient);
+		Player outsider = player();
+		addProfile(sender);
+		addProfile(recipient);
+		var posting = publication(sender, "SPOT_GROUP", 2);
+		var reverse = publication(recipient, "SPOT_GROUP", 1);
+		var recruitment = publication(sender, "RECURRING_RECRUITMENT", 1);
+		UUID accepted = application(posting, recipient);
+		read(send("POST", interaction(accepted) + "/accept", null, sender), 200);
+		UUID unaffected = application(posting, outsider);
+		UUID spotApplication = application(reverse, sender);
+		UUID recurringApplication = application(recruitment, recipient);
+		UUID spotAvailability = availability(recipient);
+		UUID spotInvite = invite(spotAvailability);
+		UUID recurringInvite = uuid(read(send("POST", "/v1/invitations", Map.of("kind", "RECURRING",
+				"availabilityId", availability(recipient, "RECURRING_PLAYER"), "gameId", game,
+				"publicationId", uuid(recruitment), "positionId", position(recruitment)), sender), 201));
+		String chat = "/v1/chats/" + accepted;
+		assertThat(read(send("GET", chat, null, recipient), 200).path("writable").asBoolean()).isTrue();
+		read(send("GET", "/v1/profiles/" + sender.id(), null, recipient), 200);
+
+		clock.setInstant(START.plusSeconds(5));
+		String block = "/v1/blocks/" + recipient.id();
+		assertThat(send("PUT", block, null, sender).statusCode()).isEqualTo(204);
+		clock.setInstant(START.plusSeconds(15));
+		assertThat(send("PUT", block, null, sender).statusCode()).isEqualTo(204);
+		assertThat(jdbc.queryForObject("select created_at from buddyup.account_block where blocker_id = ? and blocked_id = ?",
+				OffsetDateTime.class, sender.id(), recipient.id()).toInstant()).isEqualTo(START.plusSeconds(5));
+		assertThat(read(send("GET", friendship, null, recipient), 200).path("status").asText()).isEqualTo("REMOVED");
+		for (var id : List.of(spotApplication, recurringApplication, spotInvite, recurringInvite)) {
+			var result = read(send("GET", interaction(id), null, sender), 200);
+			assertThat(result.path("status").asText()).isEqualTo("CLOSED");
+			assertThat(result.path("closeReason").isNull()).isTrue();
+			assertThat(Instant.parse(result.path("closedAt").asText())).isEqualTo(START.plusSeconds(5));
+		}
+		assertThat(read(send("GET", interaction(unaffected), null, outsider), 200).path("status").asText()).isEqualTo("PENDING");
+		assertThat(read(send("GET", interaction(accepted), null, recipient), 200).path("status").asText()).isEqualTo("ACCEPTED");
+		var current = read(send("GET", "/v1/publications/" + uuid(posting), null, outsider), 200);
+		assertThat(current.path("positions").get(0).path("open").asInt()).isEqualTo(1);
+		var readOnly = read(send("GET", chat, null, recipient), 200);
+		assertThat(readOnly.path("writable").asBoolean()).isFalse();
+		assertThat(Instant.parse(readOnly.path("closesAt").asText())).isEqualTo(START.plusSeconds(5));
+		assertThat(read(send("GET", chat, null, sender), 200).path("writable").asBoolean()).isFalse();
+
+		problem(send("GET", "/v1/profiles/" + sender.id(), null, recipient), 404, "PROFILE_NOT_FOUND");
+		problem(send("GET", "/v1/profiles/" + recipient.id() + "/compliments", null, sender), 404, "PROFILE_NOT_FOUND");
+		problem(send("POST", "/v1/friendships", Map.of("recipientId", sender.id()), recipient), 404, "PROFILE_NOT_FOUND");
+		problem(send("POST", "/v1/publications/" + uuid(posting) + "/applications",
+				Map.of("positionIds", List.of(position(posting))), recipient), 404, "PUBLICATION_NOT_FOUND");
+		problem(send("POST", "/v1/invitations", Map.of("kind", "SPOT", "availabilityId", spotAvailability,
+				"gameId", game), sender), 404, "AVAILABILITY_NOT_FOUND");
+		problem(send("POST", interaction(recurringInvite) + "/accept", null, recipient), 409, "STATE_CONFLICT");
+		assertThat(read(sendWithFriendActivity("GET", NOTICES, null, recipient), 200).path("items").values())
+				.noneMatch(item -> FRIEND_ACTIVITY.equals(item.path("kind").asText()));
+	}
+
+	@Test
+	@DisplayName("[blockPlayer] Should Keep One Consistent Slot Outcome - When An Acceptance Races With A Block")
+	void shouldKeepOneConsistentSlotOutcomeWhenAcceptanceRacesWithBlock() throws Exception {
+		var posting = publication(sender, "SPOT_GROUP", 1);
+		var app = application(posting, recipient);
+		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			var acceptance = executor.submit(() -> send("POST", interaction(app) + "/accept", null, sender));
+			var block = executor.submit(() -> send("PUT", "/v1/blocks/" + sender.id(), null, recipient));
+			assertThat(block.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+			var result = acceptance.get(20, TimeUnit.SECONDS);
+			assertThat(result.statusCode()).as(result.body()).isIn(200, 409);
+			boolean accepted = result.statusCode() == 200;
+			var stored = read(send("GET", interaction(app), null, sender), 200);
+			assertThat(stored.path("status").asText()).isEqualTo(accepted ? "ACCEPTED" : "CLOSED");
+			var position = read(send("GET", "/v1/publications/" + uuid(posting), null, sender), 200).path("positions").get(0);
+			assertThat(position.path("open").asInt()).isEqualTo(accepted ? 0 : 1);
+		}
+	}
+
+	@Test
+	@DisplayName("[blockPlayer] Should Preserve The Original Chat Deadline - When An Application Awaits Reconfirmation")
+	void shouldPreserveOriginalChatDeadlineWhenApplicationAwaitsReconfirmation() throws Exception {
+		var posting = publication(sender, "SPOT_GROUP", 1);
+		UUID waiting = application(posting, recipient);
+		var winner = player();
+		UUID accepted = application(posting, winner);
+		read(send("POST", interaction(accepted) + "/accept", null, sender), 200);
+		clock.setInstant(START.plusSeconds(60));
+		read(send("POST", interaction(accepted) + "/leave", null, winner), 200);
+		assertThat(read(send("GET", interaction(waiting), null, recipient), 200).path("status").asText())
+				.isEqualTo("RECONFIRMATION_REQUIRED");
+		String chat = "/v1/chats/" + waiting;
+		var deadline = read(send("GET", chat, null, recipient), 200).path("visibleUntil");
+		clock.setInstant(START.plusSeconds(120));
+		assertThat(send("PUT", "/v1/blocks/" + recipient.id(), null, sender).statusCode()).isEqualTo(204);
+		assertThat(read(send("GET", interaction(waiting), null, recipient), 200).path("status").asText()).isEqualTo("CLOSED");
+		assertThat(read(send("GET", chat, null, recipient), 200).path("visibleUntil")).isEqualTo(deadline);
+		clock.setInstant(Instant.parse(deadline.asText()));
+		problem(send("GET", chat, null, recipient), 404, "CHAT_NOT_FOUND");
+	}
+
+	@Test
+	@DisplayName("[push] Should Cancel The Retry - When The Original Friendship Has Been Replaced")
+	void shouldCancelRetryWhenOriginalFriendshipHasBeenReplaced() throws Exception {
+		String link = befriend(sender, recipient);
+		String token = register(recipient);
+		expo.status.put(token, 503);
+		var preferences = read(sendWithFriendActivity("GET", NOTICES + "/preferences", null, recipient), 200).values();
+		assertThat(preferences).anySatisfy(preference -> {
+			assertThat(preference.path("kind").asText()).isEqualTo(FRIEND_ACTIVITY);
+			assertThat(preference.path("pushEnabled").asBoolean()).isFalse();
+			assertThat(preference.path("emailEnabled").asBoolean()).isFalse();
+		});
+		var settings = Map.of("pushEnabled", true, "emailEnabled", false);
+		problem(send("PUT", NOTICES + "/preferences/" + FRIEND_ACTIVITY, settings, recipient), 400, "INVALID_REQUEST");
+		read(sendWithFriendActivity("PUT", NOTICES + "/preferences/" + FRIEND_ACTIVITY, settings, recipient), 200);
+		availability(sender);
+		UUID id = uuid(read(sendWithFriendActivity("GET", NOTICES, null, recipient), 200).path("items").get(0));
+		String detail = NOTICES + "/inbox/" + id;
+		problem(send("GET", detail, null, recipient), 404, "NOTIFICATION_NOT_FOUND");
+		assertThat(uuid(read(sendWithFriendActivity("GET", detail, null, recipient), 200))).isEqualTo(id);
+		assertThat(sendWithFriendActivity("PUT", detail + "/read", null, recipient).statusCode()).isEqualTo(204);
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+			assertThat(attempts(id)).isEqualTo(1);
+			assertThat(taskStatus(id, NotificationTasks.PUSH)).isEqualTo("PENDING");
+		});
+		assertThat(expo.requests(token)).hasSize(1);
+		assertThat(send("DELETE", link, null, recipient).statusCode()).isEqualTo(204);
+		assertThat(befriend(sender, recipient)).isNotEqualTo(link);
+		problem(sendWithFriendActivity("GET", detail, null, recipient), 404, "NOTIFICATION_NOT_FOUND");
+		problem(sendWithFriendActivity("PUT", detail + "/read", null, recipient), 404, "NOTIFICATION_NOT_FOUND");
+		assertThat(inboxCount(recipient)).isZero();
+		clock.setInstant(START.plusSeconds(2));
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(deliveryState(id)).isEqualTo("CANCELLED"));
+		assertThat(expo.requests(token)).hasSize(1);
+	}
+
+	private String requestFriendship(Player requester, Player receiver) throws Exception {
+		var response = send("POST", "/v1/friendships", Map.of("recipientId", receiver.id()), requester);
+		return "/v1/friendships/" + uuid(read(response, 201));
+	}
+
+	private String befriend(Player requester, Player receiver) throws Exception {
+		String path = requestFriendship(requester, receiver);
+		read(send("POST", path + "/accept", null, receiver), 200);
+		return path;
+	}
+
+	private JsonNode publication(Player owner, String kind, int quantity) throws Exception {
+		return read(send("POST", "/v1/publications", Map.of("kind", kind, "gameId", game, "modeId", mode,
+				"positions", List.of(Map.of("quantity", quantity))), owner), 201);
+	}
+
+	private UUID application(JsonNode publication, Player candidate) throws Exception {
+		return uuid(read(send("POST", "/v1/publications/" + uuid(publication) + "/applications",
+				Map.of("positionIds", List.of(position(publication))), candidate), 201));
+	}
+
+	private UUID position(JsonNode publication) {
+		return uuid(publication.path("positions").get(0));
+	}
+
+	private String interaction(UUID id) {
+		return "/v1/interactions/" + id;
+	}
+
+	private int inboxCount(Player player) throws Exception {
+		return read(sendWithFriendActivity("GET", NOTICES, null, player), 200).path("items").size();
+	}
+
+	private void addProfile(Player player) {
+		jdbc.update("""
+				insert into buddyup.player_profile (account_id, display_name, nickname, nickname_key, country_or_region_code)
+				values (?, 'Player', ?, ?, 'BR')
+				""", player.id(), player.id().toString(), player.id().toString());
+	}
+
 	private UUID availability(Player account) throws Exception {
 		return availability(account, "SPOT_PLAYER");
 	}
@@ -330,7 +559,16 @@ class NotificationHttpTest {
 	}
 
 	private HttpResponse<String> send(String method, String path, Object body, Player account) throws Exception {
+		return send(method, path, body, account, "application/json, application/problem+json");
+	}
+
+	private HttpResponse<String> sendWithFriendActivity(String method, String path, Object body, Player account) throws Exception {
+		return send(method, path, body, account, ACTIVITY_JSON + ", application/problem+json");
+	}
+
+	private HttpResponse<String> send(String method, String path, Object body, Player account, String accept) throws Exception {
 		var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(15));
+		request.header("Accept", accept);
 		if (account != null) request.header("Authorization", "Bearer " + account.token());
 		if (body == null) request.method(method, HttpRequest.BodyPublishers.noBody());
 		else request.header("Content-Type", "application/json")

@@ -2,7 +2,9 @@ package com.buddyup.api.notifications.internal;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.AccountDeleted;
 import com.buddyup.api.matchmaking.EncounterDeadlineReminder;
+import com.buddyup.api.matchmaking.FriendActivityOpened;
 import com.buddyup.api.matchmaking.InvitationNoticeRequested;
 import com.buddyup.api.matchmaking.SpotActivityNoticeRequested;
 import com.buddyup.api.notifications.ActivityNotices;
@@ -28,15 +31,18 @@ class NotificationRecorder implements ActivityNotices {
 	private final ObjectMapper json;
 	private final Clock clock;
 	private final boolean pushEnabled;
+	private final boolean friendActivityEnabled;
 
 	NotificationRecorder(NotificationRepository notices, PushDeliveryRepository push, TaskQueue tasks,
-			ObjectMapper json, Clock clock, @Value("${buddyup.notifications.push-enabled:false}") boolean pushEnabled) {
+			ObjectMapper json, Clock clock, @Value("${buddyup.notifications.push-enabled:false}") boolean pushEnabled,
+			@Value("${buddyup.notifications.friend-activity-enabled:true}") boolean friendActivityEnabled) {
 		this.notices = notices;
 		this.push = push;
 		this.tasks = tasks;
 		this.json = json;
 		this.clock = clock;
 		this.pushEnabled = pushEnabled;
+		this.friendActivityEnabled = friendActivityEnabled;
 	}
 
 	@EventListener
@@ -69,6 +75,13 @@ class NotificationRecorder implements ActivityNotices {
 		store(reminder.ownerId(), notice, 0, reminder.cycle());
 	}
 
+	@EventListener
+	@Transactional(propagation = Propagation.MANDATORY)
+	void recordFriendActivity(FriendActivityOpened event) {
+		if (!friendActivityEnabled) return;
+		scheduleDelivery(NoticeKind.FRIEND_ACTIVITY_OPENED, notices.fanOut(event), event.expiresAt());
+	}
+
 	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void record(Notice notice) {
@@ -79,22 +92,36 @@ class NotificationRecorder implements ActivityNotices {
 
 	private void store(UUID recipient, NoticeItem item, long revision, Long cycle) {
 		if (!notices.insert(recipient, item, revision, cycle)) return;
+		scheduleDelivery(item.kind(), Map.of(recipient, item.id()), item.deliveryDeadline());
+	}
+
+	private void scheduleDelivery(NoticeKind kind, Map<UUID, UUID> recipients, OffsetDateTime deadline) {
 		var now = OffsetDateTime.now(clock);
-		var deadline = item.deliveryDeadline();
-		if (!now.isBefore(deadline)) return;
+		if (recipients.isEmpty() || !now.isBefore(deadline)) return;
 		var taskDeadline = deadline.plusMinutes(5);
-		var preference = notices.preference(recipient, item.kind());
-		var origin = new TaskOrigin("notification.activity", item.id());
-		if (preference.emailEnabled()) {
-			tasks.enqueue(NotificationTasks.EMAIL, item.id().toString(), json.createObjectNode()
-					.put("noticeId", item.id().toString()), origin, taskDeadline);
+		var defaults = NoticePreference.defaults(kind);
+		var preferences = notices.preferences(recipients.keySet(), kind);
+		for (var entry : recipients.entrySet()) {
+			if (preferences.getOrDefault(entry.getKey(), defaults).emailEnabled()) scheduleEmail(entry.getValue(), taskDeadline);
 		}
-		if (pushEnabled && preference.pushEnabled()) {
-			for (var device : push.devices(recipient, now)) {
-				push.stage(item.id(), device);
-				tasks.enqueue(NotificationTasks.PUSH, item.id() + ":" + device.id(), json.createObjectNode()
-						.put("noticeId", item.id().toString()).put("deviceId", device.id().toString()), origin, taskDeadline);
-			}
-		}
+		if (!pushEnabled) return;
+		var pushRecipients = recipients.keySet().stream()
+				.filter(recipient -> preferences.getOrDefault(recipient, defaults).pushEnabled()).collect(Collectors.toSet());
+		push.devices(pushRecipients, now).forEach((recipient, devices) -> {
+			var noticeId = recipients.get(recipient);
+			for (var device : devices) schedulePush(noticeId, device, taskDeadline);
+		});
+	}
+
+	private void scheduleEmail(UUID id, OffsetDateTime taskDeadline) {
+		tasks.enqueue(NotificationTasks.EMAIL, id.toString(), json.createObjectNode().put("noticeId", id.toString()),
+				new TaskOrigin("notification.activity", id), taskDeadline);
+	}
+
+	private void schedulePush(UUID id, DeviceRegistration device, OffsetDateTime taskDeadline) {
+		push.stage(id, device);
+		tasks.enqueue(NotificationTasks.PUSH, id + ":" + device.id(), json.createObjectNode()
+				.put("noticeId", id.toString()).put("deviceId", device.id().toString()),
+				new TaskOrigin("notification.activity", id), taskDeadline);
 	}
 }

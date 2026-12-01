@@ -32,11 +32,11 @@ class PlayerProfileRepository implements ReportableProfiles {
 	}
 
 	PlayerProfileView profile(UUID playerId) {
-		return profile(playerId, false);
+		return profile(playerId, false, null);
 	}
 
-	PlayerProfileView profile(UUID playerId, boolean requireVisible) {
-		var profile = profileRow(playerId, requireVisible).orElse(null);
+	PlayerProfileView profile(UUID playerId, boolean requireVisible, UUID viewer) {
+		var profile = profileRow(playerId, requireVisible, viewer).orElse(null);
 		if (profile == null) return null;
 		List<String> languages = jdbc.query("""
 				select language_code from buddyup.profile_language where profile_id = ? order by language_code
@@ -54,19 +54,22 @@ class PlayerProfileRepository implements ReportableProfiles {
 
 	@Override
 	public Optional<Snapshot> findReportableProfile(UUID playerId) {
-		return profileRow(playerId, true)
+		return profileRow(playerId, true, null)
 				.map(profile -> new Snapshot(profile.playerId(), profile.name(), profile.nickname(), profile.bio(), profile.avatarUrl()));
 	}
 
-	private Optional<ProfileRow> profileRow(UUID playerId, boolean requireVisible) {
+	private Optional<ProfileRow> profileRow(UUID playerId, boolean requireVisible, UUID viewer) {
 		return jdbc.query("""
 				select p.account_id, p.display_name, p.nickname, p.country_or_region_code, p.bio, p.avatar_url
 				from buddyup.player_profile p join buddyup.account a on a.id = p.account_id
 				where p.account_id = ? and a.state = 'ACTIVE' and (not ? or p.moderation_hidden_at is null)
+				  and not exists (
+				      select from buddyup.social_hidden_players where viewer_id = ? and player_id = p.account_id
+				  )
 				""", (row, number) -> new ProfileRow(row.getObject("account_id", UUID.class),
 				row.getString("display_name"), row.getString("nickname"),
 				row.getString("country_or_region_code"), row.getString("bio"),
-				row.getString("avatar_url")), playerId, requireVisible).stream().findFirst();
+				row.getString("avatar_url")), playerId, requireVisible, viewer).stream().findFirst();
 	}
 
 	PlayerGameProfileView game(UUID playerId, UUID publicGameId) {

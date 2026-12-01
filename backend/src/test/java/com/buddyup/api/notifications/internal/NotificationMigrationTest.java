@@ -21,8 +21,8 @@ class NotificationMigrationTest {
 	static final PostgreSQLContainer postgres = PostgresTestContainer.create();
 
 	@Test
-	@DisplayName("[migrate] Should Preserve Existing Inbox Notices - When Upgrading From Version Twenty-One")
-	void shouldPreserveExistingInboxNoticesWhenUpgradingFromVersionTwentyOne() {
+	@DisplayName("[migrate] Should Preserve Notices And Preferences - When Upgrading The Existing Inbox")
+	void shouldPreserveNoticesAndPreferencesWhenUpgradingTheExistingInbox() {
 		var source = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).defaultSchema("public").target("21").load().migrate();
 		var jdbc = new JdbcTemplate(source);
@@ -42,5 +42,22 @@ class NotificationMigrationTest {
 				where id = ? and recipient_id = ? and read_at is null and email_sent_at is null
 				""", UUID.class, notice, account)).isEqualTo(interaction);
 		assertThat(jdbc.queryForObject("select count(*) from buddyup.notification_push_delivery", Integer.class)).isZero();
+
+		jdbc.update("""
+				insert into buddyup.notification_preference (account_id, kind, push_enabled, email_enabled)
+				values (?, 'COMPLIMENT_REMINDER', false, true)
+				""", account);
+		jdbc.update("update buddyup.activity_notice set read_at = now() where id = ?", notice);
+
+		assertThat(Flyway.configure().dataSource(source).defaultSchema("public").target("23").load().migrate().migrationsExecuted)
+				.isEqualTo(1);
+		assertThat(jdbc.queryForObject("""
+				select interaction_id from buddyup.activity_notice
+				where id = ? and recipient_id = ? and read_at is not null and friendship_id is null
+				""", UUID.class, notice, account)).isEqualTo(interaction);
+		assertThat(jdbc.queryForObject("""
+				select email_enabled and not push_enabled from buddyup.notification_preference
+				where account_id = ? and kind = 'COMPLIMENT_REMINDER'
+				""", Boolean.class, account)).isTrue();
 	}
 }

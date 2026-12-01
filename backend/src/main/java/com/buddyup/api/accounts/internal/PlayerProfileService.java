@@ -47,8 +47,8 @@ class PlayerProfileService implements MatchmakingProfiles {
 	}
 
 	@Transactional(readOnly = true)
-	PlayerProfileView publicProfile(UUID playerId) {
-		return requireProfile(profiles.profile(playerId, true));
+	PlayerProfileView publicProfile(UUID viewer, UUID playerId) {
+		return requireProfile(profiles.profile(playerId, true, viewer));
 	}
 
 	private PlayerProfileView requireProfile(PlayerProfileView profile) {

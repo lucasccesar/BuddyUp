@@ -46,6 +46,15 @@ class FriendshipRepository {
 				friendship.updatedAt()) == 1;
 	}
 
+	void closeBetween(UUID first, UUID second, OffsetDateTime now) {
+		jdbc.update("""
+				update buddyup.friendship
+				set status = case status when 'PENDING' then 'CANCELLED' else 'REMOVED' end, updated_at = ?
+				where first_player_id = least(?::uuid, ?::uuid) and second_player_id = greatest(?::uuid, ?::uuid)
+				  and status in ('PENDING', 'ACCEPTED')
+				""", now, first, second, first, second);
+	}
+
 	Friendship find(UUID id, boolean lock) {
 		String sql = """
 				select id, requester_id, recipient_id, status, created_at, updated_at

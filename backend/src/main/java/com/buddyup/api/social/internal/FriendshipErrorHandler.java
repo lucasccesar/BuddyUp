@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = FriendshipController.class)
+@RestControllerAdvice(assignableTypes = {FriendshipController.class, BlockController.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 class FriendshipErrorHandler {
 

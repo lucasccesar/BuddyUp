@@ -573,7 +573,7 @@ export interface paths {
         };
         /**
          * Consultar perfil visível de outro jogador
-         * @description Requer sessão ativa. Perfis ocultados pela moderação retornam 404. IDs, ranks e métricas de jogo são autodeclarados.
+         * @description Requer sessão ativa. Perfis ocultados pela moderação ou bloqueados em qualquer sentido retornam 404. IDs, ranks e métricas de jogo são autodeclarados.
          */
         get: operations["getPlayerProfile"];
         put?: never;
@@ -796,7 +796,7 @@ export interface paths {
         put?: never;
         /**
          * Candidatar-se a uma ou mais posições compatíveis
-         * @description Cria uma candidatura pendente para uma vaga pontual ou um recrutamento recorrente. Pelo menos uma posição informada precisa estar livre e compatível. Cada candidato pode ter uma candidatura pendente, aceita ou aguardando reconfirmação por anúncio.
+         * @description Cria uma candidatura pendente para uma vaga pontual ou um recrutamento recorrente. Pelo menos uma posição informada precisa estar livre e compatível. Cada candidato pode ter uma candidatura pendente, aceita ou aguardando reconfirmação por anúncio. Se houver bloqueio entre a pessoa candidata e a pessoa autora, a publicação retorna 404.
          */
         post: operations["applyToPublication"];
         delete?: never;
@@ -888,7 +888,7 @@ export interface paths {
         put?: never;
         /**
          * Enviar convite para pessoa disponível
-         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual. O convite recorrente dura até 3 dias e vence no máximo junto com a publicação vinculada. O vencimento da disponibilidade preserva o prazo do convite já enviado.
+         * @description Convite pontual pode ser direto, sem publicação. Convite recorrente exige publicação e posição livre. Nenhum convite pendente reserva posição. O prazo é de 30 minutos no fluxo pontual. O convite recorrente dura até 3 dias e vence no máximo junto com a publicação vinculada. O vencimento da disponibilidade preserva o prazo do convite já enviado. Se houver bloqueio entre as contas, a disponibilidade retorna 404.
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -1084,10 +1084,32 @@ export interface paths {
         };
         /**
          * Consultar as contagens anônimas de elogios de um perfil
-         * @description Retorna somente jogo, categoria e total recebido para um perfil ativo.
+         * @description Retorna somente jogo, categoria e total recebido para um perfil ativo. Um bloqueio em qualquer sentido torna o perfil indisponível.
          */
         get: operations["getProfileCompliments"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/blocks/{playerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Bloquear outro jogador
+         * @description Encerra o vínculo de amizade, candidaturas e convites pendentes entre as duas contas. Chats passam a permitir apenas leitura por até 30 minutos após o fechamento. Aceites e vagas já ocupadas são preservados. Repetir o bloqueio retorna 204.
+         */
+        put: operations["blockPlayer"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1110,7 +1132,7 @@ export interface paths {
         put?: never;
         /**
          * Solicitar amizade
-         * @description Cria um pedido pendente para outra conta ativa. Pedidos repetidos ou em sentido inverso recebem um conflito.
+         * @description Cria um pedido pendente para outra conta ativa. Pedidos repetidos ou em sentido inverso recebem um conflito. Um bloqueio em qualquer sentido torna a outra conta indisponível.
          */
         post: operations["createFriendship"];
         delete?: never;
@@ -1402,7 +1424,7 @@ export interface paths {
         };
         /**
          * Consultar a caixa de avisos da conta
-         * @description Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para obter seu estado atual e o motivo de encerramento.
+         * @description Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para obter seu estado atual e o motivo de encerramento. Avisos de novas atividades de um amigo ficam disponíveis enquanto o vínculo que os originou estiver aceito e visível. Para incluí-los, envie Accept com application/vnd.buddyup.notifications+json. Reinicie sem cursor ao alternar.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -1422,7 +1444,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Consultar um aviso próprio pelo identificador recebido no push */
+        /**
+         * Consultar um aviso próprio pelo identificador recebido no push
+         * @description Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
+         */
         get: operations["getNotification"];
         put?: never;
         post?: never;
@@ -1444,7 +1469,7 @@ export interface paths {
         get?: never;
         /**
          * Marcar um aviso próprio como lido
-         * @description Repetir a operação conserva o instante da primeira leitura.
+         * @description Repetir a operação conserva o instante da primeira leitura. Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
          */
         put: operations["markNotificationRead"];
         post?: never;
@@ -1463,7 +1488,7 @@ export interface paths {
         };
         /**
          * Consultar preferências por tipo de aviso
-         * @description Push começa habilitado e e-mail começa desabilitado. A caixa recebe os avisos independentemente dessas preferências.
+         * @description A caixa recebe os avisos independentemente das preferências. Push começa habilitado e e-mail começa desabilitado. Para incluir o tipo de novas atividades de um amigo, com os dois canais desabilitados inicialmente, envie Accept com application/vnd.buddyup.notifications+json.
          */
         get: operations["listNotificationPreferences"];
         put?: never;
@@ -1479,12 +1504,15 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                kind: components["schemas"]["NotificationKind"];
+                kind: components["schemas"]["ActivityNotificationKind"];
             };
             cookie?: never;
         };
         get?: never;
-        /** Atualizar a preferência de entrega de um tipo de aviso */
+        /**
+         * Atualizar a preferência de entrega de um tipo de aviso
+         * @description Para atualizar FRIEND_ACTIVITY_OPENED, envie Accept com application/vnd.buddyup.notifications+json. Tipos indisponíveis na representação ou no ambiente retornam 400.
+         */
         put: operations["updateNotificationPreference"];
         post?: never;
         delete?: never;
@@ -1538,6 +1566,35 @@ export interface components {
     schemas: {
         /** @enum {string} */
         NotificationKind: "INVITATION_RECEIVED" | "PARTICIPANT_REMOVED" | "APPLICATION_RECONFIRMATION_REQUIRED" | "PUBLICATION_EXPIRING" | "AVAILABILITY_EXPIRING" | "COMPLIMENT_REMINDER";
+        /** @enum {string} */
+        ActivityNotificationKind: "INVITATION_RECEIVED" | "PARTICIPANT_REMOVED" | "APPLICATION_RECONFIRMATION_REQUIRED" | "PUBLICATION_EXPIRING" | "AVAILABILITY_EXPIRING" | "COMPLIMENT_REMINDER" | "FRIEND_ACTIVITY_OPENED";
+        ActivityNotificationPreference: {
+            kind: components["schemas"]["ActivityNotificationKind"];
+            pushEnabled: boolean;
+            emailEnabled: boolean;
+        };
+        ActivityNotificationItem: components["schemas"]["Notification"] | components["schemas"]["FriendActivityNotification"];
+        FriendActivityNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            kind: "FRIEND_ACTIVITY_OPENED";
+            interactionId: null;
+            /** Format: uuid */
+            publicationId: string | null;
+            /** Format: uuid */
+            availabilityId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            actionableUntil: string;
+            /** Format: date-time */
+            readAt: string | null;
+        };
+        ActivityNotificationPage: {
+            items: components["schemas"]["ActivityNotificationItem"][];
+            nextCursor: string | null;
+        };
         NotificationPreference: {
             kind: components["schemas"]["NotificationKind"];
             pushEnabled: boolean;
@@ -3058,7 +3115,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
-        /** @description Corpo, ID, estado de filtro ou paginação inválidos, ou pedido para a própria conta. */
+        /** @description Corpo, ID, estado de filtro ou paginação inválidos, ou pedido ou bloqueio para a própria conta. */
         FriendshipValidationFailed: {
             headers: {
                 [name: string]: unknown;
@@ -5219,7 +5276,7 @@ export interface operations {
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
-            /** @description A interação não está aceita, o prazo terminou ou a pessoa já enviou seu elogio. */
+            /** @description A interação não está aceita, o prazo terminou, há bloqueio entre as contas ou a pessoa já enviou seu elogio. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5257,6 +5314,32 @@ export interface operations {
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["ProfileNotFound"];
             500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    blockPlayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bloqueio registrado. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["FriendshipValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ProfileNotFound"];
+            500: components["responses"]["FriendshipUnexpected"];
         };
     };
     listFriendships: {
@@ -5852,6 +5935,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationPage"];
+                    "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationPage"];
                 };
             };
             400: components["responses"]["NotificationInvalidRequest"];
@@ -5879,6 +5963,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Notification"];
+                    "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationItem"];
                 };
             };
             400: components["responses"]["NotificationInvalidRequest"];
@@ -5931,6 +6016,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationPreference"][];
+                    "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationPreference"][];
                 };
             };
             401: components["responses"]["SessionUnauthorized"];
@@ -5943,7 +6029,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: components["schemas"]["NotificationKind"];
+                kind: components["schemas"]["ActivityNotificationKind"];
             };
             cookie?: never;
         };
@@ -5964,6 +6050,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationPreference"];
+                    "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationPreference"];
                 };
             };
             400: components["responses"]["NotificationInvalidRequest"];

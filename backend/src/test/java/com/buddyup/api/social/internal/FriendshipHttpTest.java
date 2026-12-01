@@ -236,6 +236,31 @@ class FriendshipHttpTest {
 		assertStatus(send("GET", create(withCsrf, recipientId), null, withoutCsrf), "PENDING");
 	}
 
+	@Test
+	@DisplayName("[blockPlayer] Should Require A Valid Target And CSRF Proof - When Blocking Through A Web Session")
+	void shouldRequireValidTargetAndCsrfProofWhenBlockingThroughWebSession() throws Exception {
+		String path = create(requester, recipientId);
+		String block = "/v1/blocks/" + requesterId;
+		var login = send("POST", "/v1/auth/login", login(recipientId, "WEB"), Map.of("Origin", ORIGIN));
+		String csrf = read(login, 200).path("session").path("csrfToken").asText();
+		String cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+		var web = Map.of("Cookie", cookie, "Origin", ORIGIN, "X-CSRF-Token", csrf);
+
+		assertProblem(send("PUT", block, null, Map.of()), 401, "SESSION_REQUIRED");
+		assertProblem(send("PUT", block, null, Map.of("Cookie", cookie, "Origin", ORIGIN)), 403, "CSRF_INVALID");
+		assertProblem(send("PUT", "/v1/blocks/invalid", null, web), 400, "VALIDATION_FAILED");
+		assertProblem(send("PUT", "/v1/blocks/" + recipientId, null, web), 400, "VALIDATION_FAILED");
+		assertProblem(send("PUT", "/v1/blocks/" + UUID.randomUUID(), null, web), 404, "PROFILE_NOT_FOUND");
+		assertThat(storedStatus(path)).isEqualTo("PENDING");
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.account_block where blocker_id = ?", Long.class,
+				recipientId)).isZero();
+
+		assertThat(send("PUT", block, null, web).statusCode()).isEqualTo(204);
+		assertThat(storedStatus(path)).isEqualTo("CANCELLED");
+		assertThat(items(requester, "")).isEmpty();
+		assertProblem(send("POST", path + "/accept", null, recipient), 409, "FRIENDSHIP_STATE_CONFLICT");
+	}
+
 	private UUID account() {
 		var id = UUID.randomUUID();
 		var now = OffsetDateTime.now(clock);

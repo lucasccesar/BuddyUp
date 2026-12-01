@@ -78,7 +78,7 @@ class ApplicationRepository {
 				""".formatted(prefix(kind)), ids, now);
 	}
 
-	List<PendingApplication> closedForFilledSlot(UUID publication) {
+	List<PendingApplication> closedForFilledSlot(UUID publication, UUID owner) {
 		return jdbc.query("""
 				select application.id, application.applicant_id,
 				    array(select option.position_id from buddyup.spot_application_position option
@@ -88,6 +88,9 @@ class ApplicationRepository {
 				    from buddyup.spot_application prior
 				    where prior.publication_id = ? and prior.status = 'CLOSED' and prior.close_reason = 'SLOT_FILLED'
 				      and not exists (
+				        select from buddyup.social_hidden_players where viewer_id = ? and player_id = prior.applicant_id
+				      )
+				      and not exists (
 				        select 1 from buddyup.spot_application active
 				        where active.publication_id = prior.publication_id and active.applicant_id = prior.applicant_id
 				          and active.status in ('PENDING', 'ACCEPTED', 'RECONFIRMATION_REQUIRED')
@@ -95,7 +98,7 @@ class ApplicationRepository {
 				    order by prior.applicant_id, prior.created_at desc, prior.id desc
 				) application
 				""", (row, index) -> new PendingApplication(row.getObject("id", UUID.class),
-				row.getObject("applicant_id", UUID.class), Set.of((UUID[]) row.getArray("positions").getArray())), publication);
+				row.getObject("applicant_id", UUID.class), Set.of((UUID[]) row.getArray("positions").getArray())), publication, owner);
 	}
 
 	void requireReconfirmation(List<UUID> ids, OffsetDateTime expiresAt) {

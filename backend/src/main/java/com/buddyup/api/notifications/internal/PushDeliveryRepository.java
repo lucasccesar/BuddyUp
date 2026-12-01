@@ -4,7 +4,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -14,10 +17,10 @@ import com.buddyup.api.accounts.ActiveAccountSession.NativeSession;
 @Repository
 class PushDeliveryRepository {
 	private static final String ACTIVE_DEVICES = """
-			select d.id, d.session_id, d.push_token
+			select d.id, d.account_id, d.session_id, d.push_token
 			from buddyup.notification_device d
 			join buddyup.accounts_notification_sessions s on s.id = d.session_id and s.account_id = d.account_id
-			where d.account_id = ? and d.disabled_at is null and (s.remember_me or s.last_seen_at > ?)
+			where d.disabled_at is null and (s.remember_me or s.last_seen_at > ?)
 			""";
 	private final JdbcTemplate jdbc;
 
@@ -48,13 +51,18 @@ class PushDeliveryRepository {
 				""", now, deviceId, session.accountId(), session.sessionId());
 	}
 
-	List<DeviceRegistration> devices(UUID account, OffsetDateTime now) {
-		return jdbc.query(ACTIVE_DEVICES, this::registration, account, now.minusHours(24));
+	Map<UUID, List<DeviceRegistration>> devices(Set<UUID> accounts, OffsetDateTime now) {
+		if (accounts.isEmpty()) return Map.of();
+		return jdbc.query(ACTIVE_DEVICES + " and d.account_id = any(?)", statement -> {
+			statement.setObject(1, now.minusHours(24));
+			statement.setArray(2, statement.getConnection().createArrayOf("uuid", accounts.toArray()));
+		}, (row, index) -> Map.entry(row.getObject("account_id", UUID.class), registration(row, index))).stream()
+				.collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
 	}
 
 	DeviceRegistration activeDevice(UUID account, PushDelivery delivery, OffsetDateTime now) {
-		return jdbc.query(ACTIVE_DEVICES + " and d.id = ? and d.session_id = ?", this::registration,
-				account, now.minusHours(24), delivery.deviceId(), delivery.sessionId()).stream().findFirst().orElse(null);
+		return jdbc.query(ACTIVE_DEVICES + " and d.account_id = ? and d.id = ? and d.session_id = ?", this::registration,
+				now.minusHours(24), account, delivery.deviceId(), delivery.sessionId()).stream().findFirst().orElse(null);
 	}
 
 	void stage(UUID notice, DeviceRegistration registration) {

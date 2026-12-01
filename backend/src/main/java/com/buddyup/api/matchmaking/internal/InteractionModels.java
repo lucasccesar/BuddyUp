@@ -10,7 +10,11 @@ enum InteractionStatus { PENDING, ACCEPTED, DECLINED, CANCELLED, CLOSED, EXPIRED
 
 record InteractionView(UUID id, String kind, InteractionStatus status, String closeReason, UUID gameId, UUID publicationId,
 		UUID availabilityId, UUID initiatorId, UUID recipientId, List<UUID> positionIds, OffsetDateTime createdAt,
-		OffsetDateTime expiresAt, OffsetDateTime acceptedAt, @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime closedAt) {}
+		OffsetDateTime expiresAt, OffsetDateTime acceptedAt, @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime closedAt) {
+	InteractionView {
+		if ("PLAYER_BLOCKED".equals(closeReason)) closeReason = null;
+	}
+}
 
 record AcceptedInteraction(UUID id, InteractionStatus status,
 		@JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> warnings) {}

@@ -5,16 +5,42 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.buddyup.api.matchmaking.FriendActivityOpened;
+
 @Repository
 class NotificationRepository {
 	private static final String COLUMNS = """
-			id, kind, interaction_id, publication_id, availability_id, created_at, actionable_until, read_at
+			n.id, n.kind, n.interaction_id, n.publication_id, n.availability_id, n.created_at, n.actionable_until, n.read_at
+			""";
+	private static final String VISIBLE = """
+			and (n.friendship_id is null or exists (
+			    select from buddyup.social_accepted_friends f
+			    join buddyup.accounts_active_players active on active.id = f.player_id
+			    where f.friendship_id = n.friendship_id and f.friend_id = n.recipient_id
+			      and not exists (
+			          select from buddyup.social_hidden_players hidden
+			          where hidden.viewer_id = f.friend_id and hidden.player_id = f.player_id
+			      )
+			))
+			""";
+	private static final String CAN_DELIVER = """
+			and (n.friendship_id is null or exists (
+			    select from buddyup.matchmaking_open_activities a
+			    where a.id = coalesce(n.publication_id, n.availability_id) and a.expires_at > ?
+			))
+			and not exists (
+			    select from buddyup.matchmaking_chat_interaction i
+			    join buddyup.social_hidden_players hidden
+			      on hidden.viewer_id = i.first_player_id and hidden.player_id = i.second_player_id
+			    where i.id = n.interaction_id
+			)
 			""";
 	private final JdbcTemplate jdbc;
 
@@ -32,36 +58,79 @@ class NotificationRepository {
 				notice.availabilityId(), publicationRevision, lifecycleCycle, notice.createdAt(), notice.actionableUntil()) == 1;
 	}
 
-	List<NoticeItem> list(UUID recipient, NoticeCursor cursor, int limit) {
+	Map<UUID, UUID> fanOut(FriendActivityOpened event) {
+		return jdbc.query("""
+				insert into buddyup.activity_notice
+				    (id, recipient_id, kind, publication_id, availability_id, publication_revision,
+				     lifecycle_cycle, created_at, actionable_until, friendship_id)
+				select gen_random_uuid(), f.friend_id, 'FRIEND_ACTIVITY_OPENED', ?, ?, 0, 1, ?, ?, f.friendship_id
+				from buddyup.social_accepted_friends f
+				join buddyup.accounts_active_players active on active.id = f.friend_id
+				where f.player_id = ? and not exists (
+				    select from buddyup.social_hidden_players hidden
+				    where hidden.viewer_id = f.friend_id and hidden.player_id = f.player_id
+				)
+				on conflict do nothing
+				returning recipient_id, id
+				""", (row, index) -> Map.entry(row.getObject("recipient_id", UUID.class), row.getObject("id", UUID.class)),
+				event.publicationId(), event.availabilityId(), event.occurredAt(), event.expiresAt(), event.ownerId())
+				.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+	}
+
+	List<NoticeItem> list(UUID recipient, boolean includeFriends, NoticeCursor cursor, int limit) {
 		if (cursor == null) {
 			return jdbc.query("""
-					select %s from buddyup.activity_notice where recipient_id = ?
+					select %s from buddyup.activity_notice n
+					where n.recipient_id = ? and (? or n.friendship_id is null) %s
 					order by created_at desc, id desc limit ?
-					""".formatted(COLUMNS), this::item, recipient, limit);
+					""".formatted(COLUMNS, VISIBLE), this::item, recipient, includeFriends, limit);
 		}
 		return jdbc.query("""
-				select %s from buddyup.activity_notice where recipient_id = ? and (created_at, id) < (?, ?)
+				select %s from buddyup.activity_notice n
+				where n.recipient_id = ? and (? or n.friendship_id is null) and (n.created_at, n.id) < (?, ?) %s
 				order by created_at desc, id desc limit ?
-				""".formatted(COLUMNS), this::item, recipient, cursor.createdAt(), cursor.id(), limit);
+				""".formatted(COLUMNS, VISIBLE), this::item, recipient, includeFriends, cursor.createdAt(), cursor.id(), limit);
 	}
 
-	boolean markRead(UUID recipient, UUID id, OffsetDateTime now) {
+	boolean markRead(UUID recipient, UUID id, boolean includeFriends, OffsetDateTime now) {
 		return jdbc.update("""
-				update buddyup.activity_notice set read_at = coalesce(read_at, ?) where id = ? and recipient_id = ?
-				""", now, id, recipient) == 1;
+				update buddyup.activity_notice n set read_at = coalesce(n.read_at, ?)
+				where n.id = ? and n.recipient_id = ? and (? or n.friendship_id is null) %s
+				""".formatted(VISIBLE), now, id, recipient, includeFriends) == 1;
 	}
 
-	StoredNotice find(UUID id) {
+	StoredNotice find(UUID id, boolean includeFriends) {
+		return find("", id, includeFriends);
+	}
+
+	StoredNotice findForDelivery(UUID id, OffsetDateTime now) {
+		return find(CAN_DELIVER, id, true, now);
+	}
+
+	private StoredNotice find(String filter, Object... parameters) {
 		return jdbc.query("""
-				select recipient_id, email_sent_at, %s from buddyup.activity_notice where id = ?
-				""".formatted(COLUMNS), (row, index) -> new StoredNotice(row.getObject("recipient_id", UUID.class),
-				item(row, index), time(row, "email_sent_at")), id).stream().findFirst().orElse(null);
+				select n.recipient_id, n.email_sent_at, %s from buddyup.activity_notice n
+				where n.id = ? and (? or n.friendship_id is null) %s %s
+				""".formatted(COLUMNS, VISIBLE, filter), (row, index) -> new StoredNotice(
+				row.getObject("recipient_id", UUID.class), item(row, index), time(row, "email_sent_at")), parameters)
+				.stream().findFirst().orElse(null);
 	}
 
 	NoticePreference preference(UUID recipient, NoticeKind kind) {
 		return jdbc.query("""
 				select kind, push_enabled, email_enabled from buddyup.notification_preference where account_id = ? and kind = ?
 				""", this::preference, recipient, kind.name()).stream().findFirst().orElse(NoticePreference.defaults(kind));
+	}
+
+	Map<UUID, NoticePreference> preferences(Set<UUID> recipients, NoticeKind kind) {
+		return jdbc.query("""
+				select account_id, kind, push_enabled, email_enabled
+				from buddyup.notification_preference where kind = ? and account_id = any(?)
+				""", statement -> {
+			statement.setString(1, kind.name());
+			statement.setArray(2, statement.getConnection().createArrayOf("uuid", recipients.toArray()));
+		}, (row, index) -> Map.entry(row.getObject("account_id", UUID.class), preference(row, index))).stream()
+				.collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
 	}
 
 	Map<NoticeKind, NoticePreference> preferences(UUID recipient) {

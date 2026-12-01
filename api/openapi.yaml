@@ -971,7 +971,7 @@ paths:
       tags: [Profiles]
       operationId: getPlayerProfile
       summary: Consultar perfil visível de outro jogador
-      description: Requer sessão ativa. Perfis ocultados pela moderação retornam 404. IDs, ranks e métricas de jogo são autodeclarados.
+      description: Requer sessão ativa. Perfis ocultados pela moderação ou bloqueados em qualquer sentido retornam 404. IDs, ranks e métricas de jogo são autodeclarados.
       security:
         - webSession: []
         - nativeSession: []
@@ -1408,6 +1408,7 @@ paths:
         Cria uma candidatura pendente para uma vaga pontual ou um recrutamento recorrente.
         Pelo menos uma posição informada precisa estar livre e compatível.
         Cada candidato pode ter uma candidatura pendente, aceita ou aguardando reconfirmação por anúncio.
+        Se houver bloqueio entre a pessoa candidata e a pessoa autora, a publicação retorna 404.
       security:
         - webSession: []
           csrfToken: []
@@ -1661,6 +1662,7 @@ paths:
         O prazo é de 30 minutos no fluxo pontual. O convite recorrente dura até
         3 dias e vence no máximo junto com a publicação vinculada.
         O vencimento da disponibilidade preserva o prazo do convite já enviado.
+        Se houver bloqueio entre as contas, a disponibilidade retorna 404.
       security:
         - webSession: []
           csrfToken: []
@@ -2136,7 +2138,7 @@ paths:
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409':
-          description: A interação não está aceita, o prazo terminou ou a pessoa já enviou seu elogio.
+          description: A interação não está aceita, o prazo terminou, há bloqueio entre as contas ou a pessoa já enviou seu elogio.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ApiProblem' }
@@ -2153,7 +2155,7 @@ paths:
       tags: [Recognition]
       operationId: getProfileCompliments
       summary: Consultar as contagens anônimas de elogios de um perfil
-      description: Retorna somente jogo, categoria e total recebido para um perfil ativo.
+      description: Retorna somente jogo, categoria e total recebido para um perfil ativo. Um bloqueio em qualquer sentido torna o perfil indisponível.
       security:
         - webSession: []
         - nativeSession: []
@@ -2175,13 +2177,42 @@ paths:
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/ProfileNotFound' }
         '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/blocks/{playerId}:
+    parameters:
+      - name: playerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Social]
+      operationId: blockPlayer
+      summary: Bloquear outro jogador
+      x-buddyup-implementation: implemented
+      description: >-
+        Encerra o vínculo de amizade, candidaturas e convites pendentes entre as duas contas.
+        Chats passam a permitir apenas leitura por até 30 minutos após o fechamento.
+        Aceites e vagas já ocupadas são preservados. Repetir o bloqueio retorna 204.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      responses:
+        '204':
+          description: Bloqueio registrado.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '400': { $ref: '#/components/responses/FriendshipValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ProfileNotFound' }
+        '500': { $ref: '#/components/responses/FriendshipUnexpected' }
   /v1/friendships:
     post:
       tags: [Social]
       operationId: createFriendship
       summary: Solicitar amizade
       x-buddyup-implementation: implemented
-      description: Cria um pedido pendente para outra conta ativa. Pedidos repetidos ou em sentido inverso recebem um conflito.
+      description: Cria um pedido pendente para outra conta ativa. Pedidos repetidos ou em sentido inverso recebem um conflito. Um bloqueio em qualquer sentido torna a outra conta indisponível.
       security:
         - webSession: []
           csrfToken: []
@@ -2710,7 +2741,11 @@ paths:
       tags: [Notifications]
       operationId: listNotifications
       summary: Consultar a caixa de avisos da conta
-      description: Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para obter seu estado atual e o motivo de encerramento.
+      description: >-
+        Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para
+        obter seu estado atual e o motivo de encerramento. Avisos de novas atividades de um amigo
+        ficam disponíveis enquanto o vínculo que os originou estiver aceito e visível. Para incluí-los,
+        envie Accept com application/vnd.buddyup.notifications+json. Reinicie sem cursor ao alternar.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2726,6 +2761,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NotificationPage' }
+            application/vnd.buddyup.notifications+json:
+              schema: { $ref: '#/components/schemas/ActivityNotificationPage' }
         '400': { $ref: '#/components/responses/NotificationInvalidRequest' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
@@ -2740,6 +2777,7 @@ paths:
       tags: [Notifications]
       operationId: getNotification
       summary: Consultar um aviso próprio pelo identificador recebido no push
+      description: Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2752,6 +2790,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Notification' }
+            application/vnd.buddyup.notifications+json:
+              schema: { $ref: '#/components/schemas/ActivityNotificationItem' }
         '400': { $ref: '#/components/responses/NotificationInvalidRequest' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
@@ -2767,7 +2807,9 @@ paths:
       tags: [Notifications]
       operationId: markNotificationRead
       summary: Marcar um aviso próprio como lido
-      description: Repetir a operação conserva o instante da primeira leitura.
+      description: >-
+        Repetir a operação conserva o instante da primeira leitura. Para avisos de novas atividades de um amigo,
+        envie Accept com application/vnd.buddyup.notifications+json.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2788,7 +2830,10 @@ paths:
       tags: [Notifications]
       operationId: listNotificationPreferences
       summary: Consultar preferências por tipo de aviso
-      description: Push começa habilitado e e-mail começa desabilitado. A caixa recebe os avisos independentemente dessas preferências.
+      description: >-
+        A caixa recebe os avisos independentemente das preferências. Push começa habilitado e e-mail começa
+        desabilitado. Para incluir o tipo de novas atividades de um amigo, com os dois canais desabilitados
+        inicialmente, envie Accept com application/vnd.buddyup.notifications+json.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2803,6 +2848,10 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/NotificationPreference' }
+            application/vnd.buddyup.notifications+json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ActivityNotificationPreference' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
         '500': { $ref: '#/components/responses/NotificationUnexpected' }
@@ -2811,12 +2860,15 @@ paths:
       - name: kind
         in: path
         required: true
-        schema: { $ref: '#/components/schemas/NotificationKind' }
+        schema: { $ref: '#/components/schemas/ActivityNotificationKind' }
     put:
       tags: [Notifications]
       operationId: updateNotificationPreference
       summary: Atualizar a preferência de entrega de um tipo de aviso
       x-buddyup-implementation: implemented
+      description: >-
+        Para atualizar FRIEND_ACTIVITY_OPENED, envie Accept com application/vnd.buddyup.notifications+json.
+        Tipos indisponíveis na representação ou no ambiente retornam 400.
       security:
         - webSession: []
           csrfToken: []
@@ -2839,6 +2891,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NotificationPreference' }
+            application/vnd.buddyup.notifications+json:
+              schema: { $ref: '#/components/schemas/ActivityNotificationPreference' }
         '400': { $ref: '#/components/responses/NotificationInvalidRequest' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
@@ -3360,7 +3414,7 @@ components:
           schema: { $ref: '#/components/schemas/ApiProblem' }
           example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
     FriendshipValidationFailed:
-      description: Corpo, ID, estado de filtro ou paginação inválidos, ou pedido para a própria conta.
+      description: Corpo, ID, estado de filtro ou paginação inválidos, ou pedido ou bloqueio para a própria conta.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
@@ -3473,6 +3527,40 @@ components:
     NotificationKind:
       type: string
       enum: [INVITATION_RECEIVED, PARTICIPANT_REMOVED, APPLICATION_RECONFIRMATION_REQUIRED, PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER]
+    ActivityNotificationKind:
+      type: string
+      enum: [INVITATION_RECEIVED, PARTICIPANT_REMOVED, APPLICATION_RECONFIRMATION_REQUIRED, PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER, FRIEND_ACTIVITY_OPENED]
+    ActivityNotificationPreference:
+      type: object
+      required: [kind, pushEnabled, emailEnabled]
+      properties:
+        kind: { $ref: '#/components/schemas/ActivityNotificationKind' }
+        pushEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+    ActivityNotificationItem:
+      oneOf:
+        - $ref: '#/components/schemas/Notification'
+        - $ref: '#/components/schemas/FriendActivityNotification'
+    FriendActivityNotification:
+      type: object
+      required: [id, kind, interactionId, publicationId, availabilityId, createdAt, actionableUntil, readAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, const: FRIEND_ACTIVITY_OPENED }
+        interactionId: { type: 'null' }
+        publicationId: { type: [string, 'null'], format: uuid }
+        availabilityId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        actionableUntil: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
+    ActivityNotificationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ActivityNotificationItem' }
+        nextCursor: { type: [string, 'null'] }
     NotificationPreference:
       type: object
       required: [kind, pushEnabled, emailEnabled]

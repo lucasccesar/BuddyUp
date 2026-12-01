@@ -16,11 +16,13 @@ import com.buddyup.api.accounts.ActivePlayers;
 class FriendshipService {
 	private final FriendshipRepository friendships;
 	private final ActivePlayers accounts;
+	private final BlockRepository blocks;
 	private final Clock clock;
 
-	FriendshipService(FriendshipRepository friendships, ActivePlayers accounts, Clock clock) {
+	FriendshipService(FriendshipRepository friendships, ActivePlayers accounts, BlockRepository blocks, Clock clock) {
 		this.friendships = friendships;
 		this.accounts = accounts;
+		this.blocks = blocks;
 		this.clock = clock;
 	}
 
@@ -28,7 +30,9 @@ class FriendshipService {
 	Friendship createFriendship(UUID actor, UUID recipient) {
 		if (actor.equals(recipient)) throw FriendshipFailure.invalidRequest();
 		var active = lockAccounts(actor, recipient);
-		if (!active.contains(recipient)) throw recipientNotFound();
+		if (!active.contains(recipient) || blocks.blockedBetween(actor, recipient)) {
+			throw FriendshipFailure.recipientNotFound();
+		}
 		var now = now();
 		var pending = new Friendship(UUID.randomUUID(), actor, recipient, FriendshipStatus.PENDING, now, now);
 		if (!friendships.insert(pending)) throw new FriendshipFailure(HttpStatus.CONFLICT, "FRIENDSHIP_ALREADY_EXISTS");
@@ -60,7 +64,9 @@ class FriendshipService {
 			UUID authorized = next == FriendshipStatus.CANCELLED ? current.requesterId() : current.recipientId();
 			if (!actor.equals(authorized)) throw FriendshipFailure.forbidden();
 			if (current.status() != FriendshipStatus.PENDING) throw FriendshipFailure.stateConflict();
-			if (next == FriendshipStatus.ACCEPTED && !active.contains(other)) throw recipientNotFound();
+			if (next == FriendshipStatus.ACCEPTED && (!active.contains(other) || blocks.blockedBetween(actor, other))) {
+				throw FriendshipFailure.recipientNotFound();
+			}
 		}
 		return friendships.transition(id, next, now());
 	}
@@ -75,10 +81,6 @@ class FriendshipService {
 		var active = accounts.lockActivePlayers(actor, other);
 		if (!active.contains(actor)) throw new FriendshipFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED");
 		return active;
-	}
-
-	private FriendshipFailure recipientNotFound() {
-		return new FriendshipFailure(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND");
 	}
 
 	private OffsetDateTime now() {
