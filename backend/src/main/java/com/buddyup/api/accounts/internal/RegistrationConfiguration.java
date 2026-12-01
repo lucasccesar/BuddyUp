@@ -15,9 +15,17 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ RegistrationConfiguration.Settings.class, AccountSettings.class })
+@EnableConfigurationProperties({ RegistrationConfiguration.Settings.class, AccountSettings.class, SocialLoginSettings.class })
 @EnableScheduling
 class RegistrationConfiguration {
+	@Bean
+	SocialProviderEndpoints socialProviderEndpoints() {
+		return new SocialProviderEndpoints(
+				new SocialProviderEndpoints.Endpoints("https://accounts.google.com/o/oauth2/v2/auth",
+						"https://oauth2.googleapis.com/token", "https://www.googleapis.com/oauth2/v3/certs"),
+				new SocialProviderEndpoints.Endpoints("https://appleid.apple.com/auth/authorize",
+						"https://appleid.apple.com/auth/token", "https://appleid.apple.com/auth/keys"));
+	}
 
 	@Bean
 	Clock registrationClock() {

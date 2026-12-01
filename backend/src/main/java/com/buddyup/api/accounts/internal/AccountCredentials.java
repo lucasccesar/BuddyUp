@@ -63,4 +63,15 @@ class AccountCredentials implements ActiveAccountSession {
 		}
 		throw RegistrationFailure.sessionRequired();
 	}
+
+	Channel loginChannel(HttpServletRequest request) {
+		String origin = request.getHeader(HttpHeaders.ORIGIN);
+		if (origin == null) return Channel.MOBILE;
+		if (!settings.trusts(origin)) throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
+		return Channel.WEB;
+	}
+
+	void requireLoginChannel(HttpServletRequest request, Channel declared) {
+		if (loginChannel(request) != declared) throw RegistrationFailure.forbidden("ORIGIN_FORBIDDEN");
+	}
 }

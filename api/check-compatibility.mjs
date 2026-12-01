@@ -81,6 +81,23 @@ try {
       ].join('\n'))
       options.push('--err-ignore', '/specs/planned-account-recovery.ignore')
     }
+    if (baseBlob.stdout.trim() === 'e7eaa6a9c8a2ac2b17a4a4e7ab6018e115f945fe') {
+      // Only the mock accepted these values. Use the same profile and password policy as email registration.
+      writeFileSync(join(directory, 'planned-social-login.ignore'), [
+        'POST /v1/accounts/me/profile-completion the `languages` request property\'s maxItems was set to `20`',
+        'POST /v1/accounts/me/profile-completion the `languages/items` request property\'s maxLength was set to `35`',
+        'POST /v1/accounts/me/profile-completion the `name` request property\'s maxLength was set to `100`',
+        'POST /v1/accounts/me/profile-completion the `nickname` request property\'s maxLength was set to `40`',
+        'POST /v1/accounts/me/profile-completion the `region` request property\'s maxLength was set to `64`',
+        'POST /v1/accounts/me/profile-completion added the pattern `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$` to the request property `languages/items`',
+        'PUT /v1/accounts/me/password the `password` request property\'s maxLength was set to `128`',
+        'PUT /v1/accounts/me/password the `password` request property\'s minLength was increased from `1` to `12`',
+        'POST /v1/auth/social/{provider}/proofs the `exchangeCode` request property\'s maxLength was set to `4096`',
+        'POST /v1/auth/social/{provider}/proofs the `flowId` request property `format` changed from `none` to `uuid`',
+        '',
+      ].join('\n'))
+      options.push('--err-ignore', '/specs/planned-social-login.ignore')
+    }
     const diff = compare('base.yaml', 'revision.yaml', options)
     process.stdout.write(diff.stdout)
     process.stderr.write(diff.stderr)

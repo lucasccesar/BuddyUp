@@ -117,6 +117,12 @@ class RegistrationService {
 		if (insertedAccount == 0) {
 			throw RegistrationFailure.conflict("ACCOUNT_DATA_CONFLICT");
 		}
+		insertRequiredProfile(accountId, profile);
+		jdbc.update("update buddyup.auth_challenge set consumed_at = ?, account_id = ? where id = ?",
+				now, accountId, proof.id());
+	}
+
+	void insertRequiredProfile(UUID accountId, RegistrationProfile profile) {
 		String nickname = Normalizer.normalize(profile.nickname().strip(), Normalizer.Form.NFC);
 		int insertedProfile = jdbc.update("""
 				insert into buddyup.player_profile (account_id, display_name, nickname, nickname_key, country_or_region_code)
@@ -133,8 +139,6 @@ class RegistrationService {
 					statement.setObject(1, accountId);
 					statement.setString(2, language);
 				});
-		jdbc.update("update buddyup.auth_challenge set consumed_at = ?, account_id = ? where id = ?",
-				now, accountId, proof.id());
 	}
 
 	private void lock(String key) {
