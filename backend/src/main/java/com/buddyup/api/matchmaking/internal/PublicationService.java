@@ -70,7 +70,14 @@ class PublicationService {
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 	PublicationView getPublication(UUID viewer, UUID id) {
-		var publication = find(id, false).effectiveAt(now());
+		return visiblePublication(viewer, find(id, false).effectiveAt(now()));
+	}
+
+	PublicationView lockReportablePublication(UUID viewer, UUID id) {
+		return visiblePublication(viewer, find(id, true).effectiveAt(now()));
+	}
+
+	private PublicationView visiblePublication(UUID viewer, PublicationRow publication) {
 		if (!discovery.canView(viewer, publication.ownerId())) {
 			throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
 		}

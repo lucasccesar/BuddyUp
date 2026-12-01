@@ -37,6 +37,8 @@ O módulo `chat` grava a mensagem e o aviso de alteração na mesma transação 
 
 A migração `V8__create_staff_roles_and_audit.sql` cria os vínculos de cargo por conta e a auditoria de mudanças. `StaffAuthorization` verifica a permissão da conta autenticada no servidor. A alteração bloqueia as contas do autor e do destino na ordem dos UUIDs antes de revalidar a sessão, consumir a prova e gravar cargos e auditoria. A chave primária de `account_staff_role` dá suporte à consulta dos cargos da sessão.
 
+Em moderação, abrir uma evidência bloqueia a conta do autor do acesso antes de conferir o cargo. Isso ordena o acesso e uma eventual revogação concorrente. A mesma transação mantém a denúncia disponível, lê a cópia e grava a justificativa. A fila usa a data e o identificador para paginar e retorna resumos das denúncias. Consulte o modelo e os prazos em [Denúncias e evidências](moderacao.md).
+
 ### Identidades de login externas
 
 A migração `V18__create_social_sign_in.sql` guarda um vínculo único por par de provedor e identificador e um vínculo por provedor em cada conta. O PostgreSQL registra o canal, os resumos criptográficos dos segredos de cada fluxo e das provas, os prazos e a identidade verificada. O código do provedor é validado fora da transação, depois de consumir o fluxo. O serviço usa as chaves públicas dos provedores para verificar a assinatura e confere emissor, destinatário, nonce e validade.

@@ -4,11 +4,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.buddyup.api.chat.ChatEvidence.MessageSnapshot;
 import com.buddyup.api.matchmaking.ChatInteractionLock.Kind;
 
 @Repository
@@ -100,6 +102,15 @@ class ChatRepository {
 				select id from buddyup.chat_message_evidence
 				where interaction_id = ? and message_id = ? and reporter_id = ? and revision = ?
 				""", UUID.class, interaction, message.id(), reporter, message.revision());
+	}
+
+	Optional<MessageSnapshot> findPreserved(UUID reporter, UUID interaction, UUID message, long revision) {
+		return jdbc.query("""
+				select author_id, body, message_created_at, captured_at from buddyup.chat_message_evidence
+				where reporter_id = ? and interaction_id = ? and message_id = ? and revision = ?
+				""", (row, index) -> new MessageSnapshot(row.getObject("author_id", UUID.class), row.getString("body"),
+				timestamp(row, "message_created_at"), timestamp(row, "captured_at")), reporter, interaction, message, revision)
+				.stream().findFirst();
 	}
 
 	long lastChange(UUID interaction) {

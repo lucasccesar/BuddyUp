@@ -1305,10 +1305,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Denunciar perfil, publicação ou mensagem
+         * @description A conta autenticada pode denunciar um alvo visível. Para publicações e mensagens, envie a revisão que foi consultada.
+         *     A denúncia de mensagem exige participação na conversa e pode ser enviada apenas durante a janela de leitura.
+         */
+        post: operations["createReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar resumos de denúncias
+         * @description Disponível em sessão web para Moderação e Dono. Os resumos contêm o identificador, o tipo de alvo e a data da denúncia.
+         */
+        get: operations["listModerationReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/reports/{reportId}/evidence-accesses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Consultar a evidência preservada e registrar o motivo
+         * @description Disponível em sessão web para Moderação e Dono. O servidor registra quem acessou, o instante e o motivo antes de disponibilizar a evidência.
+         */
+        post: operations["accessReportEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ReportTargetType: "PROFILE" | "PUBLICATION" | "CHAT_MESSAGE";
+        ReportReason: string;
+        CreateReport: {
+            /** @constant */
+            targetType: "PROFILE";
+            /** Format: uuid */
+            targetId: string;
+            reason: components["schemas"]["ReportReason"];
+        } | {
+            /** @constant */
+            targetType: "PUBLICATION";
+            /** Format: uuid */
+            targetId: string;
+            /** Format: int64 */
+            revision: number;
+            reason: components["schemas"]["ReportReason"];
+        } | {
+            /** @constant */
+            targetType: "CHAT_MESSAGE";
+            /** Format: uuid */
+            targetId: string;
+            /** Format: uuid */
+            interactionId: string;
+            /** Format: int64 */
+            revision: number;
+            reason: components["schemas"]["ReportReason"];
+        };
+        ReportReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ModerationReportPage: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                targetType: components["schemas"]["ReportTargetType"];
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+            nextCursor: string | null;
+        };
+        ReportEvidence: {
+            /** Format: uuid */
+            reportId: string;
+            /** Format: uuid */
+            reporterId: string;
+            targetType: components["schemas"]["ReportTargetType"];
+            /** Format: uuid */
+            targetId: string;
+            /** Format: uuid */
+            interactionId: string | null;
+            /** Format: int64 */
+            sourceRevision: number | null;
+            reportReason: components["schemas"]["ReportReason"];
+            /** Format: date-time */
+            reportedAt: string;
+            schemaVersion: number;
+            /** @description Cópia preservada do perfil, da publicação ou da mensagem, de acordo com o tipo de alvo. */
+            snapshot: components["schemas"]["ReportProfileSnapshot"] | components["schemas"]["Publication"] | components["schemas"]["ReportMessageSnapshot"];
+        };
+        ReportProfileSnapshot: {
+            /** Format: uuid */
+            playerId: string;
+            name: string;
+            nickname: string;
+            bio: string | null;
+            /** Format: uri */
+            avatarUrl: string | null;
+        };
+        ReportMessageSnapshot: {
+            /** Format: uuid */
+            authorId: string;
+            text: string;
+            /** Format: date-time */
+            messageCreatedAt: string;
+            /** Format: date-time */
+            capturedAt: string;
+        };
         ChatWindow: {
             /** Format: uuid */
             interactionId: string;
@@ -2012,6 +2156,117 @@ export interface components {
         };
     };
     responses: {
+        /** @description Corpo, motivo, identificador ou paginação inválidos. */
+        ModerationInvalidRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Operação reservada a Moderação e Dono em sessão web. Comandos exigem origem confiável e prova CSRF. */
+        ModerationForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description O alvo está indisponível para a conta autenticada. */
+        ReportTargetNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "REPORT_TARGET_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description A publicação ou mensagem foi alterada. Consulte a revisão atual antes de enviar outra denúncia. */
+        ReportRevisionUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Conflict",
+                 *       "status": 409,
+                 *       "code": "REPORT_REVISION_UNAVAILABLE"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Denúncia inexistente. */
+        ModerationReportNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "REPORT_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description O corpo deve ser JSON. */
+        ModerationUnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Unsupported Media Type",
+                 *       "status": 415,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Falha inesperada ao processar a denúncia. */
+        ModerationUnexpected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Internal Server Error",
+                 *       "status": 500,
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
         /** @description Identificador, cursor, paginação, JSON ou conteúdo da mensagem inválido. */
         ChatInvalidRequest: {
             headers: {
@@ -5116,6 +5371,102 @@ export interface operations {
             409: components["responses"]["ChatConflict"];
             500: components["responses"]["ChatUnexpected"];
             503: components["responses"]["ChatStreamUnavailable"];
+        };
+    };
+    createReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReport"];
+            };
+        };
+        responses: {
+            /** @description Denúncia registrada. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportReceipt"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ReportTargetNotFound"];
+            409: components["responses"]["ReportRevisionUnavailable"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    listModerationReports: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de denúncias, da mais recente para a mais antiga. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationReportPage"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ModerationForbidden"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    accessReportEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: components["schemas"]["ReportReason"];
+                };
+            };
+        };
+        responses: {
+            /** @description Evidência da denúncia após o registro de acesso. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportEvidence"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ModerationForbidden"];
+            404: components["responses"]["ModerationReportNotFound"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
         };
     };
 }
