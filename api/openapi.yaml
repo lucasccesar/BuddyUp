@@ -1159,8 +1159,8 @@ paths:
       tags: [Matchmaking]
       operationId: listOwnAvailabilities
       summary: Consultar disponibilidades próprias por jogo
-      x-buddyup-implementation: partial
-      description: No backend atual retorna itens SPOT_PLAYER da sessão e estados finais dos últimos 7 dias.
+      x-buddyup-implementation: implemented
+      description: Retorna itens próprios dos dois fluxos e estados finais dos últimos 7 dias. O filtro kind seleciona um fluxo.
       security:
         - webSession: []
         - nativeSession: []
@@ -1183,11 +1183,11 @@ paths:
       tags: [Matchmaking]
       operationId: createAvailabilities
       summary: Ativar disponibilidade pontual ou recorrente por jogo
-      x-buddyup-implementation: partial
+      x-buddyup-implementation: implemented
       description: >-
         Cria um item por jogo. O item pontual dura 20 minutos e o recorrente 7 dias.
         Um convite enviado enquanto o item está ativo tem prazo próprio.
-        A implementação atual aceita apenas o fluxo SPOT_PLAYER.
+        Cada fluxo permite um item ativo por jogo.
       security:
         - webSession: []
           csrfToken: []
@@ -1249,8 +1249,8 @@ paths:
       tags: [Matchmaking]
       operationId: getAvailability
       summary: Consultar disponibilidade por jogo
-      x-buddyup-implementation: partial
-      description: No backend atual consulta o item SPOT_PLAYER por ID com sessão autenticada.
+      x-buddyup-implementation: implemented
+      description: Consulta um item pontual ou recorrente por ID com sessão autenticada.
       security:
         - webSession: []
         - nativeSession: []
@@ -1292,12 +1292,11 @@ paths:
       tags: [Matchmaking]
       operationId: cancelAvailability
       summary: Encerrar disponibilidade própria por jogo
-      x-buddyup-implementation: partial
+      x-buddyup-implementation: implemented
       description: >-
         O cancelamento manual encerra os convites pendentes vinculados ao item
         com closeReason AVAILABILITY_CANCELLED. O vencimento automático do item
         preserva os convites já enviados até o prazo próprio de cada convite.
-        A implementação atual cobre somente itens SPOT_PLAYER.
       security:
         - webSession: []
           csrfToken: []
@@ -1354,13 +1353,13 @@ paths:
       tags: [Matchmaking]
       operationId: createInvitation
       summary: Enviar convite para pessoa disponível
-      x-buddyup-implementation: partial
+      x-buddyup-implementation: implemented
       description: >-
         Convite pontual pode ser direto, sem publicação. Convite recorrente exige
         publicação e posição livre. Nenhum convite pendente reserva posição.
-        O prazo é de 30 minutos no fluxo pontual e até 3 dias no recorrente;
-        o vencimento da disponibilidade não encerra o convite já enviado.
-        A implementação atual cobre convites SPOT, com uma posição vinculada ou direto por jogo.
+        O prazo é de 30 minutos no fluxo pontual. O convite recorrente dura até
+        3 dias e vence no máximo junto com a publicação vinculada.
+        O vencimento da disponibilidade preserva o prazo do convite já enviado.
       security:
         - webSession: []
           csrfToken: []
@@ -1438,7 +1437,7 @@ paths:
       operationId: getInteraction
       summary: Consultar estado e prazo de candidatura ou convite
       x-buddyup-implementation: partial
-      description: O backend atual permite consulta aos participantes de convites SPOT_INVITATION e candidaturas RECURRING_APPLICATION.
+      description: Os participantes podem consultar convites pontuais e recorrentes e candidaturas de recrutamento recorrente.
       security:
         - webSession: []
         - nativeSession: []
@@ -1515,6 +1514,8 @@ paths:
         o autor ocupa a primeira posição livre e compatível dentre as escolhidas
         pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com
         outra posição livre e compatível permanecem pendentes.
+        Um aceite de RECURRING_INVITATION ocupa a posição vinculada e encerra
+        a busca recorrente e os outros convites recorrentes pendentes desse jogo.
       security:
         - webSession: []
           csrfToken: []
@@ -1583,7 +1584,7 @@ paths:
       operationId: declineInteraction
       summary: Recusar candidatura ou convite pendente
       x-buddyup-implementation: partial
-      description: O destinatário pode recusar um convite SPOT_INVITATION ou uma candidatura RECURRING_APPLICATION pendente.
+      description: O destinatário pode recusar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
       security:
         - webSession: []
           csrfToken: []
@@ -1608,7 +1609,7 @@ paths:
       operationId: cancelInteraction
       summary: Cancelar candidatura ou convite pendente enviado por si
       x-buddyup-implementation: partial
-      description: O remetente pode cancelar um convite SPOT_INVITATION ou uma candidatura RECURRING_APPLICATION pendente.
+      description: O remetente pode cancelar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
       security:
         - webSession: []
           csrfToken: []
@@ -3028,7 +3029,7 @@ components:
           enum: [ACCEPTED]
         warnings:
           type: array
-          description: Códigos de requisitos que não puderam ser verificados no aceite de uma candidatura recorrente.
+          description: Códigos de requisitos que não puderam ser verificados no aceite de um convite ou de uma candidatura recorrente.
           items: { type: string }
     ApiProblem:
       type: object

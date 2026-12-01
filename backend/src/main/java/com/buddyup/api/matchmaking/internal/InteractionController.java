@@ -21,10 +21,10 @@ import com.buddyup.api.accounts.ActiveAccountSession;
 class InteractionController {
 
 	private final ActiveAccountSession sessions;
-	private final SpotInvitationService invitations;
+	private final InvitationService invitations;
 	private final RecruitmentApplicationService applications;
 
-	InteractionController(ActiveAccountSession sessions, SpotInvitationService invitations,
+	InteractionController(ActiveAccountSession sessions, InvitationService invitations,
 			RecruitmentApplicationService applications) {
 		this.sessions = sessions;
 		this.invitations = invitations;

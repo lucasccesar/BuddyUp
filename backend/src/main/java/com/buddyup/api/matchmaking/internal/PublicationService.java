@@ -25,14 +25,14 @@ class PublicationService {
 	private static final int SPOT_LIFETIME_MINUTES = 20;
 	private static final int RECRUITMENT_LIFETIME_DAYS = 7;
 	private final PublicationRepository repository;
-	private final SpotInvitationRepository invitations;
+	private final InvitationRepository invitations;
 	private final PublicationRules rules;
 	private final MatchmakingCatalog catalog;
 	private final MatchmakingProfiles profiles;
 	private final ActivePlayers accounts;
 	private final Clock clock;
 
-	PublicationService(PublicationRepository repository, SpotInvitationRepository invitations, PublicationRules rules,
+	PublicationService(PublicationRepository repository, InvitationRepository invitations, PublicationRules rules,
 			MatchmakingCatalog catalog, MatchmakingProfiles profiles, ActivePlayers accounts, Clock clock) {
 		this.repository = repository;
 		this.invitations = invitations;
@@ -97,7 +97,7 @@ class PublicationService {
 		if (publication.status() == PublicationStatus.OPEN || publication.status() == PublicationStatus.FULL) {
 			repository.close(publication);
 			repository.closePendingApplications(publication, now);
-			if (publication.kind() == PublicationKind.SPOT_GROUP) invitations.closeForPublication(id, now);
+			invitations.closeForPublication(publication, now);
 			publication = repository.find(publication.kind(), id, false);
 		} else if (!"AUTHOR_CLOSED".equals(publication.closeReason())) {
 			throw PublicationFailure.conflict(publication);

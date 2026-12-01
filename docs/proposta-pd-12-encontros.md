@@ -1,6 +1,6 @@
 # Proposta PD-12: contratos dos quatro fluxos de encontro
 
-**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). O backend cobre publicações pontuais, disponibilidade e convites para jogar agora e anúncios e candidaturas de recrutamento recorrente. [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32), [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34) e [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35).
+**Estado:** decisões de comportamento e exemplos de contrato aprovados na [ESP-01 / #30](https://github.com/lucasccesar/BuddyUp/issues/30). O backend cobre publicações pontuais, anúncios e candidaturas de recrutamento recorrente e disponibilidade e convites dos dois fluxos. [ESP-03 / #32](https://github.com/lucasccesar/BuddyUp/issues/32), [ESP-05 / #34](https://github.com/lucasccesar/BuddyUp/issues/34), [ESP-06 / #35](https://github.com/lucasccesar/BuddyUp/issues/35) e [ESP-07 / #36](https://github.com/lucasccesar/BuddyUp/issues/36).
 
 ## Fontes e alcance
 
@@ -24,9 +24,9 @@ Uma publicação usa `modeId` ativo e posições vinculadas ao modo. Para modos 
 
 ### Disponibilidade e convites pontuais no backend
 
-`SpotAvailabilityService` abre os itens para jogos ativos em uma única transação. Um mesmo jogo pode ter um item ativo por jogador. A consulta própria inclui os estados finais dos últimos sete dias. Cancelar manualmente um item encerra os convites pendentes vinculados a ele. A API calcula o vencimento no instante da consulta ou do comando.
+`AvailabilityService` abre os itens para jogos ativos em uma única transação. Um mesmo jogo pode ter um item ativo por jogador. A consulta própria inclui os estados finais dos últimos sete dias. Cancelar manualmente um item encerra os convites pendentes vinculados a ele. A API calcula o vencimento no instante da consulta ou do comando.
 
-`SpotInvitationService` exige que o prazo da disponibilidade esteja vigente ao criar o convite. O convite direto verifica o jogo e o convite com vaga verifica a publicação do remetente e sua posição. O destinatário pode aceitar ou recusar, e o remetente pode cancelar. O aceite encerra os itens de disponibilidade ainda ativos e os outros convites pontuais pendentes do destinatário, inclusive de outros jogos. Um convite com vaga também ocupa a posição na mesma transação. Encerrar a publicação fecha os convites vinculados e preserva os diretos.
+`InvitationService` exige que o prazo da disponibilidade esteja vigente ao criar o convite. O convite direto verifica o jogo e o convite com vaga verifica a publicação do remetente e sua posição. O destinatário pode aceitar ou recusar, e o remetente pode cancelar. O aceite encerra os itens de disponibilidade ainda ativos e os outros convites pontuais pendentes do destinatário, inclusive de outros jogos. Um convite com vaga também ocupa a posição na mesma transação. Encerrar a publicação fecha os convites vinculados e preserva os diretos.
 
 Site e app podem usar os tipos `SPOT_PLAYER` e `SPOT_INVITATION` nas rotas indicadas como disponíveis no [OpenAPI](../api/openapi.yaml). Comandos do site usam cookie e CSRF, e comandos do app usam sessão nativa. O contrato das rotas já usadas pelas versões instaladas foi preservado. Lembretes e renovação pertencem à #37. O chat do convite depende da entrega da #49.
 
@@ -101,6 +101,14 @@ A candidatura pode apontar para várias posições do anúncio, com pelo menos u
 O autor pode reabrir um anúncio vencido ou encerrado por ele que ainda tenha vaga. O novo prazo é de sete dias a partir da reabertura. Posições ocupadas mantêm o vínculo com quem foi aceito e as candidaturas do período anterior guardam o estado final. A renovação antes do vencimento pertence à #37. A implementação da conversa vinculada pertence à #49.
 
 O site e o app usam os mesmos campos nos dois tipos de anúncio. Os avisos do aceite são opcionais, e os clientes existentes podem continuar usando `id` e `status`. Consulte o [OpenAPI](../api/openapi.yaml).
+
+### Disponibilidade e convites para equipes no backend
+
+A #36 aplica RF-018 em `AvailabilityService` e `InvitationService`. A disponibilidade para entrar em equipe dura sete dias por jogo. Para convidar, o autor precisa ter um anúncio de recrutamento aberto com uma posição livre e compatível no jogo escolhido. O convite vence no primeiro dos dois prazos, três dias após o envio ou no vencimento da publicação. Se a disponibilidade vencer antes, o convite já enviado continua válido enquanto estiver dentro desse prazo.
+
+O aceite ocupa a posição, encerra a busca recorrente ativa e fecha os demais convites recorrentes pendentes daquele jogo na mesma transação. O filtro inclui convites feitos em ciclos anteriores de disponibilidade. Outros jogos e a busca para jogar agora seguem ativos conforme seus próprios prazos. Quando a posição fica lotada, candidaturas com outra posição compatível continuam pendentes.
+
+O site e o app podem usar `RECURRING_PLAYER` e `RECURRING_INVITATION` nas operações existentes. As versões instaladas continuam usando os campos já contratados para os convites pontuais. A implementação do chat pertence à #49. Consulte o [OpenAPI](../api/openapi.yaml).
 
 Comandos inválidos retornam `application/problem+json`. Proposta de códigos estáveis: `PUBLICATION_NOT_FOUND`, `AVAILABILITY_NOT_FOUND`, `INTERACTION_NOT_FOUND` (`404` para recurso inexistente ou invisível); `ACTION_FORBIDDEN` (`403`); `PUBLICATION_LIMIT_REACHED`, `INTERACTION_EXPIRED`, `SLOT_UNAVAILABLE`, `STATE_CONFLICT` (`409`); `INCOMPATIBLE_REQUIREMENTS` (`422`). Uma incompatibilidade comprovada bloqueia o aceite. Dados que o catálogo não consegue verificar geram aviso conforme a [decisão da #22](catalogo-elegibilidade.md), sem afirmar compatibilidade definitiva.
 
