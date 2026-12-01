@@ -18,6 +18,8 @@ tags:
     description: Permissões da equipe interna.
   - name: Social
     description: Pedidos e vínculos de amizade.
+  - name: Recognition
+    description: Elogios por jogo e contagens anônimas no perfil.
 paths:
   /v1/auth/login:
     post:
@@ -1880,6 +1882,97 @@ paths:
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
         '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/interactions/{interactionId}/compliments:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    get:
+      tags: [Recognition]
+      operationId: getComplimentOptions
+      summary: Consultar opções de elogio para uma interação própria
+      description: >-
+        Retorna as categorias ativas do jogo, o prazo e o estado de envio da pessoa autenticada.
+        O prazo começa no aceite e dura sete dias. Uma desistência ou remoção desabilita novos envios.
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Opções de elogio da pessoa autenticada.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComplimentOptions' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+    post:
+      tags: [Recognition]
+      operationId: sendCompliment
+      summary: Enviar um elogio para a outra pessoa da interação
+      description: >-
+        Cada participante pode enviar uma vez por conexão aceita, com uma ou mais categorias ativas daquele jogo.
+        A API identifica autor e destinatário pela sessão e pela interação.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCompliment' }
+      responses:
+        '204':
+          description: Elogio gravado.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/MatchmakingNotFound' }
+        '409':
+          description: A interação não está aceita, o prazo terminou ou a pessoa já enviou seu elogio.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+              examples:
+                STATE_CONFLICT:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: STATE_CONFLICT }
+                INTERACTION_EXPIRED:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: INTERACTION_EXPIRED }
+                COMPLIMENT_ALREADY_SENT:
+                  value: { type: 'about:blank', title: Conflict, status: 409, code: COMPLIMENT_ALREADY_SENT }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
+  /v1/profiles/{playerId}/compliments:
+    get:
+      tags: [Recognition]
+      operationId: getProfileCompliments
+      summary: Consultar as contagens anônimas de elogios de um perfil
+      description: Retorna somente jogo, categoria e total recebido para um perfil ativo.
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Totais por jogo e categoria, inclusive lista vazia para quem ainda não recebeu elogios.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComplimentTotals' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MatchmakingForbidden' }
+        '404': { $ref: '#/components/responses/ProfileNotFound' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/friendships:
     post:
       tags: [Social]
@@ -3181,6 +3274,49 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Publication'
             - type: 'null'
+    ComplimentCategoryCode:
+      type: string
+      pattern: '^[a-z][a-z0-9_-]{0,39}$'
+      description: Código estável de uma categoria configurada para o jogo.
+    CreateCompliment:
+      type: object
+      required: [categoryCodes]
+      properties:
+        categoryCodes:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ComplimentCategoryCode' }
+    ComplimentOptions:
+      type: object
+      required: [gameId, canSend, sent, expiresAt, categoryCodes]
+      properties:
+        gameId: { type: string, format: uuid }
+        canSend: { type: boolean }
+        sent:
+          type: boolean
+          description: Indica se a pessoa autenticada já enviou o próprio elogio.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Vencimento contado a partir do aceite. Nulo enquanto não houver aceite.
+        categoryCodes:
+          type: array
+          items: { $ref: '#/components/schemas/ComplimentCategoryCode' }
+    ComplimentTotals:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [gameId, categoryCode, count]
+            properties:
+              gameId: { type: string, format: uuid }
+              categoryCode: { $ref: '#/components/schemas/ComplimentCategoryCode' }
+              count: { type: integer, minimum: 1 }
     MatchmakingStateProblem:
       type: object
       required: [type, title, status, code]

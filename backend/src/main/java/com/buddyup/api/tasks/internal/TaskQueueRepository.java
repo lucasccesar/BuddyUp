@@ -18,7 +18,7 @@ class TaskQueueRepository {
 	}
 
 	UUID enqueue(String type, String key, String payload, TaskOrigin origin, OffsetDateTime expiresAt,
-			OffsetDateTime now) {
+			OffsetDateTime availableAt, OffsetDateTime now) {
 		return jdbc.queryForObject("""
 				insert into buddyup.persistent_task
 				(id, task_type, deduplication_key, payload, origin_type, origin_id, status, created_at, available_at, expires_at,
@@ -27,7 +27,7 @@ class TaskQueueRepository {
 				on conflict (task_type, deduplication_key) do update set deduplication_key = excluded.deduplication_key
 				returning id
 				""", UUID.class, UUID.randomUUID(), type, key, payload, origin == null ? null : origin.type(),
-				origin == null ? null : origin.id(), now, now, expiresAt);
+				origin == null ? null : origin.id(), now, availableAt, expiresAt);
 	}
 
 	List<PersistentTask> claim(UUID leaseOwner, OffsetDateTime now, OffsetDateTime leaseUntil,

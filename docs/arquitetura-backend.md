@@ -72,3 +72,9 @@ O backend bloqueia as contas antes da publicação e serializa a criação de no
 A migração `V14__support_matchmaking_queries.sql` expõe projeções de leitura para contas ativas, idiomas, jogos do perfil, catálogo ativo e bloqueios. `account_block` registra o sentido do bloqueio, e a projeção de visibilidade permite consultar qualquer sentido. A ordenação e os filtros da descoberta ficam no PostgreSQL, com índices parciais por fluxo e por jogo. O histórico consulta cada origem por dono ou participante e busca apenas uma página de resumos.
 
 As publicações guardam `finished_at` quando lotam, encerram ou expiram. Reabrir limpa esse instante. A recusa e o cancelamento do convite passam a guardar o instante no campo interno `closed_at`, com o mesmo formato público do detalhe. Na atualização, uma publicação lotada usa o último aceite conhecido. Registros antigos sem uma data de encerramento recuperável usam o prazo original ou o instante da migração, o que ocorrer primeiro. As colunas novas são opcionais durante a atualização do backend. Consulte as [regras da Home, descoberta e atividades](proposta-pd-12-encontros.md#home-descoberta-e-atividades-no-backend).
+
+### Elogios por conexão
+
+A migração `V15__add_connection_compliments.sql` vincula as categorias ao jogo e garante uma submissão por participante e interação. A seleção de categorias tem chaves estrangeiras para o jogo da submissão e para as categorias. O perfil usa um índice por destinatário e agrega os totais no PostgreSQL.
+
+O envio bloqueia as duas contas em ordem de ID e relê a interação antes de gravar. A mesma ordem é usada na saída e pelo trabalhador do lembrete. A tarefa é gravada na transação do aceite e tem uma chave por interação. A V15 agenda também as conexões aceitas que ainda estão no prazo. Ao executar, a tarefa revalida a elegibilidade e registra o aviso interno com deduplicação por destinatário. Consulte as [regras de elogios por conexão](reconhecimento.md).

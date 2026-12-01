@@ -27,6 +27,17 @@ class AccountPlayerDirectory implements ActivePlayers {
 	}
 
 	@Override
+	public boolean hasActiveProfile(UUID player) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				select exists (
+				    select from buddyup.player_profile profile
+				    join buddyup.account account on account.id = profile.account_id
+				    where profile.account_id = ? and account.state = 'ACTIVE'
+				)
+				""", Boolean.class, player));
+	}
+
+	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
 	public Set<UUID> lockActivePlayers(UUID first, UUID second) {
 		return lock(first, second, "for share");
