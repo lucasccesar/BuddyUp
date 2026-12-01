@@ -22,6 +22,8 @@ tags:
     description: Elogios por jogo e contagens anônimas no perfil.
   - name: Chat
     description: Conversas privadas vinculadas a candidaturas e convites.
+  - name: Moderation
+    description: Denúncias e revisão interna com acesso auditado às evidências.
 paths:
   /v1/auth/login:
     post:
@@ -2561,6 +2563,102 @@ paths:
         '409': { $ref: '#/components/responses/ChatConflict' }
         '500': { $ref: '#/components/responses/ChatUnexpected' }
         '503': { $ref: '#/components/responses/ChatStreamUnavailable' }
+  /v1/reports:
+    post:
+      tags: [Moderation]
+      operationId: createReport
+      summary: Denunciar perfil, publicação ou mensagem
+      description: |
+        A conta autenticada pode denunciar um alvo visível. Para publicações e mensagens, envie a revisão que foi consultada.
+        A denúncia de mensagem exige participação na conversa e pode ser enviada apenas durante a janela de leitura.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateReport' }
+      responses:
+        '201':
+          description: Denúncia registrada.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportReceipt' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ReportTargetNotFound' }
+        '409': { $ref: '#/components/responses/ReportRevisionUnavailable' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/reports:
+    get:
+      tags: [Moderation]
+      operationId: listModerationReports
+      summary: Listar resumos de denúncias
+      description: Disponível em sessão web para Moderação e Dono. Os resumos contêm o identificador, o tipo de alvo e a data da denúncia.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Página de denúncias, da mais recente para a mais antiga.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModerationReportPage' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ModerationForbidden' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/reports/{reportId}/evidence-accesses:
+    parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Moderation]
+      operationId: accessReportEvidence
+      summary: Consultar a evidência preservada e registrar o motivo
+      description: Disponível em sessão web para Moderação e Dono. O servidor registra quem acessou, o instante e o motivo antes de disponibilizar a evidência.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { $ref: '#/components/schemas/ReportReason' }
+      responses:
+        '200':
+          description: Evidência da denúncia após o registro de acesso.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportEvidence' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ModerationForbidden' }
+        '404': { $ref: '#/components/responses/ModerationReportNotFound' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
 components:
   securitySchemes:
     webSession:
@@ -2586,6 +2684,56 @@ components:
       description: 'Cookie de navegador __Host-buddyup_session com Secure, HttpOnly, Path=/ e SameSite=Lax.'
       schema: { type: string }
   responses:
+    ModerationInvalidRequest:
+      description: Corpo, motivo, identificador ou paginação inválidos.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Bad Request, status: 400, code: INVALID_REQUEST }
+    ModerationForbidden:
+      description: Operação reservada a Moderação e Dono em sessão web. Comandos exigem origem confiável e prova CSRF.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            ROLE_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ROLE_FORBIDDEN }
+            PROFILE_REQUIRED:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: PROFILE_REQUIRED }
+            ORIGIN_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+            CSRF_INVALID:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
+    ReportTargetNotFound:
+      description: O alvo está indisponível para a conta autenticada.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: REPORT_TARGET_NOT_FOUND }
+    ReportRevisionUnavailable:
+      description: A publicação ou mensagem foi alterada. Consulte a revisão atual antes de enviar outra denúncia.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Conflict, status: 409, code: REPORT_REVISION_UNAVAILABLE }
+    ModerationReportNotFound:
+      description: Denúncia inexistente.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Not Found, status: 404, code: REPORT_NOT_FOUND }
+    ModerationUnsupportedMediaType:
+      description: O corpo deve ser JSON.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Unsupported Media Type, status: 415, code: INVALID_REQUEST }
+    ModerationUnexpected:
+      description: Falha inesperada ao processar a denúncia.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
     ChatInvalidRequest:
       description: Identificador, cursor, paginação, JSON ou conteúdo da mensagem inválido.
       content:
@@ -3034,6 +3182,96 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    ReportTargetType:
+      type: string
+      enum: [PROFILE, PUBLICATION, CHAT_MESSAGE]
+    ReportReason:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      pattern: '\S'
+    CreateReport:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [targetType, targetId, reason]
+          properties:
+            targetType: { type: string, const: PROFILE }
+            targetId: { type: string, format: uuid }
+            reason: { $ref: '#/components/schemas/ReportReason' }
+        - type: object
+          additionalProperties: false
+          required: [targetType, targetId, revision, reason]
+          properties:
+            targetType: { type: string, const: PUBLICATION }
+            targetId: { type: string, format: uuid }
+            revision: { type: integer, format: int64, minimum: 1 }
+            reason: { $ref: '#/components/schemas/ReportReason' }
+        - type: object
+          additionalProperties: false
+          required: [targetType, targetId, interactionId, revision, reason]
+          properties:
+            targetType: { type: string, const: CHAT_MESSAGE }
+            targetId: { type: string, format: uuid }
+            interactionId: { type: string, format: uuid }
+            revision: { type: integer, format: int64, minimum: 1 }
+            reason: { $ref: '#/components/schemas/ReportReason' }
+    ReportReceipt:
+      type: object
+      required: [id, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    ModerationReportPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, targetType, createdAt]
+            properties:
+              id: { type: string, format: uuid }
+              targetType: { $ref: '#/components/schemas/ReportTargetType' }
+              createdAt: { type: string, format: date-time }
+        nextCursor: { type: [string, 'null'] }
+    ReportEvidence:
+      type: object
+      required: [reportId, reporterId, targetType, targetId, interactionId, sourceRevision, reportReason, reportedAt, schemaVersion, snapshot]
+      properties:
+        reportId: { type: string, format: uuid }
+        reporterId: { type: string, format: uuid }
+        targetType: { $ref: '#/components/schemas/ReportTargetType' }
+        targetId: { type: string, format: uuid }
+        interactionId: { type: [string, 'null'], format: uuid }
+        sourceRevision: { type: [integer, 'null'], format: int64, minimum: 1 }
+        reportReason: { $ref: '#/components/schemas/ReportReason' }
+        reportedAt: { type: string, format: date-time }
+        schemaVersion: { type: integer, minimum: 1 }
+        snapshot:
+          description: Cópia preservada do perfil, da publicação ou da mensagem, de acordo com o tipo de alvo.
+          oneOf:
+            - $ref: '#/components/schemas/ReportProfileSnapshot'
+            - $ref: '#/components/schemas/Publication'
+            - $ref: '#/components/schemas/ReportMessageSnapshot'
+    ReportProfileSnapshot:
+      type: object
+      required: [playerId, name, nickname, bio, avatarUrl]
+      properties:
+        playerId: { type: string, format: uuid }
+        name: { type: string }
+        nickname: { type: string }
+        bio: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'], format: uri }
+    ReportMessageSnapshot:
+      type: object
+      required: [authorId, text, messageCreatedAt, capturedAt]
+      properties:
+        authorId: { type: string, format: uuid }
+        text: { type: string, maxLength: 2000 }
+        messageCreatedAt: { type: string, format: date-time }
+        capturedAt: { type: string, format: date-time }
     ChatWindow:
       type: object
       required: [interactionId, closesAt, visibleUntil, writable]

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -14,10 +15,11 @@ import org.springframework.stereotype.Repository;
 
 import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
 import com.buddyup.api.accounts.MatchmakingProfiles.PlatformRank;
+import com.buddyup.api.accounts.ReportableProfiles;
 import com.buddyup.api.catalog.CatalogProfileReferences.Game;
 
 @Repository
-class PlayerProfileRepository {
+class PlayerProfileRepository implements ReportableProfiles {
 	private final JdbcTemplate jdbc;
 
 	PlayerProfileRepository(JdbcTemplate jdbc) {
@@ -30,17 +32,8 @@ class PlayerProfileRepository {
 	}
 
 	PlayerProfileView profile(UUID playerId) {
-		var profiles = jdbc.query("""
-				select p.account_id, p.display_name, p.nickname, p.country_or_region_code, p.bio,
-		       p.avatar_url
-				from buddyup.player_profile p join buddyup.account a on a.id = p.account_id
-				where p.account_id = ? and a.state = 'ACTIVE'
-				""", (row, number) -> new ProfileRow(row.getObject("account_id", UUID.class),
-				row.getString("display_name"), row.getString("nickname"),
-				row.getString("country_or_region_code"), row.getString("bio"),
-				row.getString("avatar_url")), playerId);
-		if (profiles.isEmpty()) return null;
-		var profile = profiles.getFirst();
+		var profile = profileRow(playerId).orElse(null);
+		if (profile == null) return null;
 		List<String> languages = jdbc.query("""
 				select language_code from buddyup.profile_language where profile_id = ? order by language_code
 				""", (row, number) -> row.getString(1), playerId);
@@ -53,6 +46,23 @@ class PlayerProfileRepository {
 				row.getObject("updated_at", OffsetDateTime.class))), playerId);
 		return new PlayerProfileView(profile.playerId(), profile.name(), profile.nickname(), profile.region(),
 				languages, profile.bio(), profile.avatarUrl(), games);
+	}
+
+	@Override
+	public Optional<Snapshot> findReportableProfile(UUID playerId) {
+		return profileRow(playerId)
+				.map(profile -> new Snapshot(profile.playerId(), profile.name(), profile.nickname(), profile.bio(), profile.avatarUrl()));
+	}
+
+	private Optional<ProfileRow> profileRow(UUID playerId) {
+		return jdbc.query("""
+				select p.account_id, p.display_name, p.nickname, p.country_or_region_code, p.bio, p.avatar_url
+				from buddyup.player_profile p join buddyup.account a on a.id = p.account_id
+				where p.account_id = ? and a.state = 'ACTIVE'
+				""", (row, number) -> new ProfileRow(row.getObject("account_id", UUID.class),
+				row.getString("display_name"), row.getString("nickname"),
+				row.getString("country_or_region_code"), row.getString("bio"),
+				row.getString("avatar_url")), playerId).stream().findFirst();
 	}
 
 	PlayerGameProfileView game(UUID playerId, UUID publicGameId) {

@@ -27,7 +27,17 @@ class AccountCredentials implements ActiveAccountSession {
 
 	@Override
 	public UUID activeAccount(HttpServletRequest request, boolean command) {
-		Credential credential = credential(request, command);
+		return activeAccount(credential(request, command), command);
+	}
+
+	@Override
+	public UUID activeWebAccount(HttpServletRequest request, boolean command) {
+		var credential = credential(request, command);
+		if (credential.channel() != Channel.WEB) throw RegistrationFailure.forbidden("ROLE_FORBIDDEN");
+		return activeAccount(credential, command);
+	}
+
+	private UUID activeAccount(Credential credential, boolean command) {
 		if (command) {
 			var session = sessions.lockActive(credential);
 			if (!"ACTIVE".equals(session.stage())) throw RegistrationFailure.forbidden("PROFILE_REQUIRED");

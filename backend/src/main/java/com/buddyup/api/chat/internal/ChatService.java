@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -94,10 +95,15 @@ class ChatService implements ChatEvidence {
 		} catch (ChatFailure unavailable) {
 			throw new MessageUnavailable();
 		}
-		if (message.deletedAt() != null || message.revision() != revision) {
-			throw new MessageUnavailable();
-		}
+		if (message.deletedAt() != null) throw new MessageUnavailable();
+		if (message.revision() != revision) throw new RevisionUnavailable();
 		return chats.preserve(interaction, reporter, message, now);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Optional<MessageSnapshot> findPreserved(UUID reporter, UUID interaction, UUID message, long revision) {
+		return chats.findPreserved(reporter, interaction, message, revision);
 	}
 
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
