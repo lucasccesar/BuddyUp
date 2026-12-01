@@ -4,8 +4,8 @@ A #48 valida SSE para avisar o cliente sobre mudanças em conversas e vagas. O s
 
 ## Inscrição e acesso
 
-- Cada inscrição acompanha uma vaga ou a conversa de uma candidatura ou convite. O servidor reaplica as regras do detalhe da vaga e verifica os participantes da interação antes de abrir o fluxo. A #49 aplica os prazos de leitura da conversa, incluindo o acesso por 30 minutos após o fechamento.
-- O site usa o cookie de sessão na mesma origem. O app usa `Authorization: Bearer`. O servidor revalida sessão e acesso durante o fluxo e o encerra ao perder permissão. Na integração do chat, a verificação em segundo plano deve consultar a validade da sessão sem renovar seu prazo por inatividade.
+- Em produção, `GET /v1/chats/{interactionId}/events` acompanha a conversa de uma candidatura ou convite. O servidor verifica a participação e aplica os prazos do [chat](chat.md), incluindo a janela de leitura após o fechamento. O exemplo de vagas está disponível no experimento.
+- O site usa o cookie de sessão na mesma origem. O app usa `Authorization: Bearer`. O servidor revalida sessão e acesso durante o fluxo sem renovar o prazo por inatividade. A perda da permissão encerra a inscrição.
 - Os eventos carregam o identificador do recurso para o cliente buscar o estado atualizado por REST. A resposta usa `text/event-stream` e `Cache-Control: no-store`. Comentários SSE podem manter a conexão em períodos sem atualização. [SSE no Spring MVC](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-async.html#mvc-ann-async-sse) · [Conexões SSE sem eventos](https://html.spec.whatwg.org/multipage/server-sent-events.html#authoring-notes)
 
 ## Cursor e reconexão
@@ -30,4 +30,4 @@ No Linux e no macOS, use `./mvnw` com os mesmos argumentos. O teste sobe dois se
 - Uma inscrição sem sessão recebe `401`. Uma conta de fora da conversa e uma conta impedida de acessar a vaga recebem `404`. Encerrar a sessão numa instância também encerra a inscrição aberta na outra.
 - Um cursor de outro recurso recebe `400`. Um cursor com eventos já removidos recebe `409`, e a nova inscrição começa pelo cursor atual.
 
-O teste demonstra entrega e recuperação de eventos em duas instâncias. A integração com as mensagens e a validação de capacidade com os clientes fazem parte das próximas entregas.
+O mesmo teste abre o fluxo de produção em duas instâncias para enviar, editar e recuperar eventos de mensagens reais, conferir a validade do cursor e interromper a entrega após a revogação da sessão. Alterações de mensagens são recuperáveis por uma hora, dentro da janela de acesso à conversa. Ao receber `window.changed`, consulte novamente `closesAt`, `visibleUntil` e `writable`. A validação de capacidade com os clientes fica para a integração das interfaces.

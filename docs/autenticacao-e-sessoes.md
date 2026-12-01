@@ -54,7 +54,7 @@ Confirme o acesso por senha ou por um provedor vinculado com `purpose: DELETE_AC
 
 O servidor libera o e-mail e os vínculos Google e Apple para novo cadastro, remove o perfil e os dados de acesso e revoga as permissões internas. Um novo cadastro começa com uma nova conta e passa pela confirmação habitual. O histórico conserva o identificador técnico da conta excluída. Consultar o perfil desse identificador retorna `404`.
 
-Publicações abertas ou lotadas e disponibilidades ativas recebem `ACCOUNT_DELETED`. Candidaturas e convites ainda válidos fecham no mesmo instante com o motivo já previsto para a vaga ou disponibilidade encerrada, ou para o pedido cancelado por quem o enviou. Os aceites anteriores conservam o resultado histórico. Pedidos de amizade pendentes são cancelados e amizades aceitas são removidas. O banco registra o instante da exclusão para que a implementação do chat possa fechar a conversa e preservar a janela de leitura de 30 minutos para o outro participante. A validação dessa leitura depende da implementação do chat. [Issue #49](https://github.com/lucasccesar/BuddyUp/issues/49)
+Publicações abertas ou lotadas e disponibilidades ativas recebem `ACCOUNT_DELETED`. Candidaturas e convites ainda válidos fecham no mesmo instante com o motivo já previsto para a vaga ou disponibilidade encerrada, ou para o pedido cancelado por quem o enviou. Os aceites anteriores conservam o resultado histórico. Pedidos de amizade pendentes são cancelados e amizades aceitas são removidas. O instante da exclusão também fecha as conversas ainda abertas. A outra pessoa conserva acesso de leitura por 30 minutos depois do fechamento. Consulte os prazos e as operações em [Chat de Encontros](chat.md).
 
 ## Permissões internas
 

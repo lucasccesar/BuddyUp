@@ -24,6 +24,8 @@ O BuddyUp usa um monólito modular Spring Boot. Os módulos são pacotes de prim
 
 A #48 valida SSE com eventos ordenados por recurso no PostgreSQL. Instâncias independentes podem entregar o mesmo fluxo e retomar a leitura a partir do cursor obtido em qualquer instância. Consulte a decisão técnica, as regras de acesso e o teste reproduzível no [guia de tempo real](tempo-real.md).
 
+O módulo `chat` grava a mensagem e o aviso de alteração na mesma transação e ordena as alterações por conversa. As inscrições têm duração de 60 segundos por conexão e podem reconectar com o cursor anterior. `buddyup.chat.max-streams` limita a quantidade simultânea por instância, com padrão de 128. `buddyup.chat.poll-ms` define o intervalo de consulta, com padrão de um segundo. A tarefa periódica de limpeza usa lotes com `SKIP LOCKED` e roda a cada minuto por padrão (`buddyup.chat.cleanup-ms`). Consulte a janela de acesso e o modelo de persistência em [Chat de Encontros](chat.md).
+
 ## Persistência e migrações
 
 - Spring Data JPA com Hibernate é o padrão para repositórios. O Hibernate roda com `ddl-auto=validate`. O Flyway aplica as mudanças de estrutura antes da validação do Hibernate.
