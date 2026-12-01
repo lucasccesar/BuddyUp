@@ -48,6 +48,14 @@ Em `backend/`, execute `.\mvnw.cmd '-Dtest=SocialAccessHttpTest' test` no Window
 - Para testar, use o PostgreSQL e o Mailpit descritos no [guia de cadastro](cadastro-por-email.md). O perfil `local` aceita a origem web `http://localhost:5173` e aponta o link para `http://localhost:5173/redefinir-senha`. Enquanto a tela web estiver pendente, copie o token do link no Mailpit e chame a API diretamente. Nos demais ambientes, configure `BUDDYUP_WEB_ORIGIN` e `BUDDYUP_PASSWORD_RESET_URL` com a origem do site e sua URL de redefinição. Use a mesma `BUDDYUP_REGISTRATION_CODE_KEY` em todas as instâncias.
 - O comando `mvnw.cmd verify` no diretório `backend` executa a integração HTTP com PostgreSQL e Mailpit. O teste confirma o e-mail enviado, os efeitos da redefinição nas sessões e a troca de endereço com uso da senha atual.
 
+### Exclusão de conta
+
+Confirme o acesso por senha ou por um provedor vinculado com `purpose: DELETE_ACCOUNT`. Envie a prova em `X-Reauthentication-Token` para `DELETE /v1/accounts/me` na sessão que a solicitou. No navegador, envie a origem confiável e `X-CSRF-Token`. A resposta `204` expira o cookie web e as sessões anteriores passam a retornar `401 SESSION_REVOKED`. [Issue #19](https://github.com/lucasccesar/BuddyUp/issues/19)
+
+O servidor libera o e-mail e os vínculos Google e Apple para novo cadastro, remove o perfil e os dados de acesso e revoga as permissões internas. Um novo cadastro começa com uma nova conta e passa pela confirmação habitual. O histórico conserva o identificador técnico da conta excluída. Consultar o perfil desse identificador retorna `404`.
+
+Publicações abertas ou lotadas e disponibilidades ativas recebem `ACCOUNT_DELETED`. Candidaturas e convites ainda válidos fecham no mesmo instante com o motivo já previsto para a vaga ou disponibilidade encerrada, ou para o pedido cancelado por quem o enviou. Os aceites anteriores conservam o resultado histórico. Pedidos de amizade pendentes são cancelados e amizades aceitas são removidas. O banco registra o instante da exclusão para que a implementação do chat possa fechar a conversa e preservar a janela de leitura de 30 minutos para o outro participante. A validação dessa leitura depende da implementação do chat. [Issue #49](https://github.com/lucasccesar/BuddyUp/issues/49)
+
 ## Permissões internas
 
 **Catálogo** gerencia o catálogo. **Moderação** trata denúncias e medidas autorizadas. Os dois cargos podem ser acumulados. **Dono** tem as funções internas e pode gerenciar acessos. A alteração de cargos exige nova confirmação de acesso e registra autor, data e motivo. Um cargo enviado pelo cliente nunca concede autoridade ao ator.

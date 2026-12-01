@@ -38,15 +38,17 @@ class AccountAccessController {
 	private final AccountAttemptLimits limits;
 	private final AccountMail mail;
 	private final AccountSettings settings;
+	private final AccountDeletionService deletion;
 
 	AccountAccessController(AccountSessions sessions, AccountCredentials credentials, AccountRecovery recovery, AccountAttemptLimits limits,
-			AccountMail mail, AccountSettings settings) {
+			AccountMail mail, AccountSettings settings, AccountDeletionService deletion) {
 		this.sessions = sessions;
 		this.credentials = credentials;
 		this.recovery = recovery;
 		this.limits = limits;
 		this.mail = mail;
 		this.settings = settings;
+		this.deletion = deletion;
 	}
 
 	@PostMapping("/v1/auth/login")
@@ -82,8 +84,20 @@ class AccountAccessController {
 	ResponseEntity<Void> logout(HttpServletRequest request) {
 		var credential = credentials.credential(request, true);
 		sessions.logout(credential);
+		return endSessionResponse(credential.channel());
+	}
+
+	@DeleteMapping("/v1/accounts/me")
+	ResponseEntity<Void> deleteAccount(@RequestHeader(name = "X-Reauthentication-Token", required = false) String reauthentication,
+			HttpServletRequest request) {
+		var credential = credentials.credential(request, true);
+		deletion.deleteAccount(credential, reauthentication);
+		return endSessionResponse(credential.channel());
+	}
+
+	private ResponseEntity<Void> endSessionResponse(Channel channel) {
 		var response = ResponseEntity.noContent().cacheControl(CacheControl.noStore());
-		if (credential.channel() == Channel.WEB) {
+		if (channel == Channel.WEB) {
 			response.header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO));
 		}
 		return response.build();

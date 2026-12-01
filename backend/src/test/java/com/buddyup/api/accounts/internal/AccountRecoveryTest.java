@@ -7,6 +7,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -202,6 +203,62 @@ class AccountRecoveryTest {
 				"Origin", "https://another.example.test", "X-CSRF-Token", csrf)), 403, "ORIGIN_FORBIDDEN");
 		assertThat(send("POST", "/v1/auth/reauthentications", body, Map.of("Cookie", cookie,
 				"Origin", WEB_ORIGIN, "X-CSRF-Token", csrf)).statusCode()).isEqualTo(200);
+	}
+
+	@Test
+	@DisplayName("[deleteAccount] Should Revoke Sessions And Allow A New Registration - When The Browser Confirms Deletion")
+	void shouldRevokeSessionsAndAllowANewRegistrationWhenTheBrowserConfirmsDeletion() throws Exception {
+		var account = account();
+		var mobile = loginToken(account);
+		var resetProof = resetToken(account.email());
+		var login = send("POST", "/v1/auth/login",
+				Map.of("email", account.email(), "password", ORIGINAL_PASSWORD, "client", "WEB"), Map.of("Origin", WEB_ORIGIN));
+		assertThat(login.statusCode()).isEqualTo(200);
+		String cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+		String csrf = json.readTree(login.body()).path("session").path("csrfToken").asText();
+		var browser = Map.of("Cookie", cookie, "Origin", WEB_ORIGIN, "X-CSRF-Token", csrf);
+		var confirmation = Map.of("purpose", "DELETE_ACCOUNT", "password", ORIGINAL_PASSWORD);
+		var proof = send("POST", "/v1/auth/reauthentications", confirmation, browser);
+		assertThat(proof.statusCode()).as(proof.body()).isEqualTo(200);
+		String token = field(proof, "reauthenticationToken");
+		assertProblem(send("DELETE", "/v1/accounts/me", null, Map.of("Cookie", cookie, "Origin", WEB_ORIGIN,
+				"X-Reauthentication-Token", token)), 403, "CSRF_INVALID");
+		assertProblem(send("DELETE", "/v1/accounts/me", null, Map.of("Authorization", "Bearer " + mobile,
+				"X-Reauthentication-Token", token)), 403, "REAUTHENTICATION_REQUIRED");
+		assertThat(currentEmail(account)).isEqualTo(account.email());
+		jdbc.update("insert into buddyup.account_staff_role (account_id, role) values (?, 'CATALOG')", account.id());
+		jdbc.update("insert into buddyup.profile_language (profile_id, language_code) values (?, 'pt-BR')", account.id());
+		var result = send("DELETE", "/v1/accounts/me", null, Map.of("Cookie", cookie, "Origin", WEB_ORIGIN,
+				"X-CSRF-Token", csrf, "X-Reauthentication-Token", token));
+		assertThat(result.statusCode()).as(result.body()).isEqualTo(204);
+		assertThat(result.headers().firstValue("Set-Cookie").orElseThrow()).contains("__Host-buddyup_session=", "Max-Age=0");
+		assertProblem(session(mobile), 401, "SESSION_REVOKED");
+		assertProblem(send("GET", "/v1/auth/session", null, Map.of("Cookie", cookie)), 401, "SESSION_REVOKED");
+		assertProblem(reset(resetProof), 401, "AUTHENTICATION_FAILED");
+		assertProblem(login(account.email(), ORIGINAL_PASSWORD), 401, "AUTHENTICATION_FAILED");
+		assertThat(jdbc.queryForObject("""
+				select state = 'DELETED' and deleted_at is not null and email_normalized is null
+				    and email_verified_at is null and password_hash is null and adult_declared_at is null
+				from buddyup.account where id = ?
+				""", Boolean.class, account.id())).isTrue();
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.account_staff_role where account_id = ?",
+				Integer.class, account.id())).isZero();
+
+		var challenge = send("POST", "/v1/auth/registration/email-challenges", Map.of("email", account.email()), Map.of());
+		assertThat(challenge.statusCode()).as(challenge.body()).isEqualTo(202);
+		var code = match(mail(account.email(), "Código de confirmação de e-mail"), "\\b([0-9]{6})\\b");
+		var confirmed = send("POST", "/v1/auth/registration/email-confirmations",
+				Map.of("challengeId", field(challenge, "challengeId"), "code", code), Map.of());
+		assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
+		var registered = send("POST", "/v1/auth/registration", Map.of("registrationToken", field(confirmed, "registrationToken"),
+				"password", REPLACEMENT_PASSWORD, "profile", Map.of("name", "New Player", "nickname", account.id().toString(),
+				"region", "BR", "languages", List.of("pt-BR"), "confirmsAdultAge", true)), Map.of());
+		assertThat(registered.statusCode()).as(registered.body()).isEqualTo(201);
+		var freshLogin = login(account.email(), REPLACEMENT_PASSWORD);
+		assertThat(freshLogin.statusCode()).as(freshLogin.body()).isEqualTo(200);
+		var newSession = json.readTree(freshLogin.body()).path("session");
+		assertThat(newSession.path("accountId").asText()).isNotEqualTo(account.id().toString());
+		assertThat(newSession.path("roles").size()).isZero();
 	}
 
 	private TestAccount account() {

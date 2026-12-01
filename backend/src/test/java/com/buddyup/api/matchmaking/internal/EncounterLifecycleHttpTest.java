@@ -235,6 +235,66 @@ class EncounterLifecycleHttpTest {
 		assertThat(value.path("closeReason").asText()).isEqualTo("GAME_REMOVED");
 	}
 
+	@Test
+	@DisplayName("[deleteAccount] Should Close Encounters And Friendships While Preserving History - When The Account Is Deleted")
+	void shouldCloseEncountersAndFriendshipsWhilePreservingHistoryWhenTheAccountIsDeleted() throws Exception {
+		var other = player();
+		var third = player();
+		var spot = publication(owner, game, "SPOT_GROUP");
+		var spotItem = availability(owner, game, "SPOT_PLAYER");
+		var accepted = application(other, spot);
+		read(send("POST", interaction(accepted) + "/accept", null, owner), 200);
+		var availableGame = game("recurring");
+		var recurring = publication(owner, availableGame, "RECURRING_RECRUITMENT");
+		var recurringItem = availability(owner, availableGame, "RECURRING_PLAYER");
+		var otherPublication = publication(other, game, "SPOT_GROUP");
+		var inbound = application(other, recurring);
+		var outbound = application(owner, otherPublication);
+		var direct = invite(other, game, spotItem, null, "SPOT");
+		var otherItem = availability(other, availableGame, "RECURRING_PLAYER");
+		var invitation = invite(owner, availableGame, otherItem, recurring, "RECURRING");
+		var friendship = read(send("POST", "/v1/friendships", Map.of("recipientId", other.id()), owner), 201);
+		read(send("POST", "/v1/friendships/" + id(friendship) + "/accept", null, other), 200);
+		var pending = read(send("POST", "/v1/friendships", Map.of("recipientId", owner.id()), third), 201);
+		var unrelated = read(send("POST", "/v1/friendships", Map.of("recipientId", third.id()), other), 201);
+		jdbc.update("""
+				insert into buddyup.activity_notice (id, recipient_id, kind, interaction_id, publication_revision, created_at)
+				values (gen_random_uuid(), ?, 'PARTICIPANT_REMOVED', ?, 1, ?)
+				""", owner.id(), UUID.fromString(id(accepted)), OffsetDateTime.now(clock));
+		addGameToProfile(owner, game);
+		var proof = read(send("POST", "/v1/auth/reauthentications",
+				Map.of("purpose", "DELETE_ACCOUNT", "password", PASSWORD), owner), 200);
+		var result = send("DELETE", "/v1/accounts/me", null, owner,
+				Map.of("X-Reauthentication-Token", proof.path("reauthenticationToken").asText()));
+		assertThat(result.statusCode()).as(result.body()).isEqualTo(204);
+		assertThat(storedState("spot_publication", spot)).isEqualTo("CLOSED");
+		assertThat(storedState("recruitment_publication", recurring)).isEqualTo("CLOSED");
+		assertThat(storedState("spot_availability", spotItem)).isEqualTo("CLOSED");
+		assertThat(storedState("recruitment_availability", recurringItem)).isEqualTo("CLOSED");
+		assertThat(storedState("friendship", friendship)).isEqualTo("REMOVED");
+		assertThat(storedState("friendship", pending)).isEqualTo("CANCELLED");
+		assertThat(storedState("friendship", unrelated)).isEqualTo("PENDING");
+		var expected = Map.of(inbound, "PUBLICATION_CLOSED", outbound, "ACTOR_CANCELLED",
+				direct, "AVAILABILITY_CANCELLED", invitation, "PUBLICATION_CLOSED");
+		for (var entry : expected.entrySet()) {
+			var closed = get(interaction(entry.getKey()), other);
+			assertThat(closed.path("status").asText()).isEqualTo("CLOSED");
+			assertThat(closed.path("closeReason").asText()).isEqualTo(entry.getValue());
+			assertThat(Instant.parse(closed.path("closedAt").asText())).isEqualTo(START);
+		}
+		var historical = get(interaction(accepted), other);
+		assertThat(historical.path("status").asText()).isEqualTo("ACCEPTED");
+		assertThat(historical.path("recipientId").asText()).isEqualTo(owner.id().toString());
+		assertThat(historical.toString()).doesNotContain("Lifecycle Tester");
+		assertThat(send("GET", "/v1/profiles/" + owner.id(), null, other).statusCode()).isEqualTo(404);
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.player_game_profile where account_id = ?",
+				Integer.class, owner.id())).isZero();
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.activity_notice where recipient_id = ?",
+				Integer.class, owner.id())).isZero();
+		assertThat(get(publicationPath(otherPublication), other).path("status").asText()).isEqualTo("OPEN");
+		assertThat(get(AVAILABILITIES + "/" + id(otherItem), other).path("status").asText()).isEqualTo("ACTIVE");
+	}
+
 	private List<Long> cycles(JsonNode item) {
 		return jdbc.queryForList("""
 				select lifecycle_cycle from buddyup.activity_notice where availability_id = ?
@@ -367,7 +427,13 @@ class EncounterLifecycleHttpTest {
 	}
 
 	private HttpResponse<String> send(String method, String path, Object body, Player actor) throws Exception {
+		return send(method, path, body, actor, Map.of());
+	}
+
+	private HttpResponse<String> send(String method, String path, Object body, Player actor, Map<String, String> headers)
+			throws Exception {
 		var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(15));
+		headers.forEach(builder::header);
 		if (actor != null) builder.header("Authorization", "Bearer " + actor.token());
 		if (body != null) builder.header("Content-Type", "application/json");
 		var payload = body == null ? HttpRequest.BodyPublishers.noBody()

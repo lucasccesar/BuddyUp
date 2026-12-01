@@ -37,6 +37,10 @@ A migração `V18__create_social_sign_in.sql` guarda um vínculo único por par 
 
 O login e o vínculo adquirem um bloqueio da identidade antes de bloquear a conta. A remoção e a configuração de senha usam o bloqueio da conta para preservar pelo menos um método de acesso. A criação de conta, o vínculo e a emissão de sessão ocorrem na mesma transação. Consulte o [fluxo de login com Google e Apple](autenticacao-e-sessoes.md#login-com-google-e-apple-no-backend).
 
+### Exclusão de conta
+
+O comando bloqueia a conta e consome a prova `DELETE_ACCOUNT` antes de apagar o perfil, as credenciais, os vínculos e as permissões internas. A linha `DELETED` guarda o ID e o instante necessários para manter as referências históricas. `AccountDeleted` encerra as atividades afetadas e remove os avisos da própria conta na mesma transação. Consulte as [regras de exclusão de conta](autenticacao-e-sessoes.md#exclusão-de-conta).
+
 ### Publicações pontuais
 
 A migração `V7__create_spot_publications.sql` liga publicação a conta e modo do catálogo. As posições preservam os IDs usados pelas candidaturas e guardam os requisitos de cada publicação. Uma posição removida da edição deixa de aparecer na publicação e mantém seu vínculo histórico. Modos referenciados devem permanecer no catálogo para preservar esse histórico.

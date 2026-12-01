@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.buddyup.api.accounts.AccountDeleted;
 import com.buddyup.api.matchmaking.EncounterDeadlineReminder;
 import com.buddyup.api.matchmaking.SpotActivityNoticeRequested;
 import com.buddyup.api.notifications.ActivityNotices;
@@ -18,6 +19,12 @@ class ActivityNoticeRepository implements ActivityNotices {
 
 	ActivityNoticeRepository(JdbcTemplate jdbc) {
 		this.jdbc = jdbc;
+	}
+
+	@EventListener
+	@Transactional(propagation = Propagation.MANDATORY)
+	void removeForDeletedAccount(AccountDeleted event) {
+		jdbc.update("delete from buddyup.activity_notice where recipient_id = ?", event.playerId());
 	}
 
 	@EventListener

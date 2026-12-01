@@ -233,6 +233,28 @@ class SocialAccessHttpTest {
 	}
 
 	@Test
+	@DisplayName("[deleteAccount] Should Release The Login Identity - When The Account Confirms With A Linked Provider")
+	void shouldReleaseTheLoginIdentityWhenTheAccountConfirmsWithALinkedProvider() throws Exception {
+		String email = address("privaterelay.appleid.com");
+		String identity = subject();
+		var initial = read(socialLogin("apple", "MOBILE", providerProof("apple", "MOBILE", identity, email)), 200);
+		String token = initial.path("sessionToken").asText();
+		String oldId = initial.path("session").path("accountId").asText();
+		assertThat(send("POST", COMPLETION, Map.of("name", "Test Player", "nickname", subject(), "region", "BR",
+				"languages", List.of("pt-BR"), "confirmsAdultAge", true), token, Map.of()).statusCode()).isEqualTo(204);
+		String fresh = reauthenticate(token, "DELETE_ACCOUNT", "providerProof", providerProof("apple", "MOBILE", identity, null));
+		var deletions = concurrently(() -> send("DELETE", "/v1/accounts/me", null, token, reauthHeader(fresh)),
+				() -> send("DELETE", "/v1/accounts/me", null, token, reauthHeader(fresh)));
+		assertThat(deletions.stream().map(HttpResponse::statusCode)).containsExactlyInAnyOrder(204, 401);
+		problem(deletions.stream().filter(response -> response.statusCode() == 401).findFirst().orElseThrow(), 401, "SESSION_REVOKED");
+		problem(send("GET", SESSION, null, token, Map.of()), 401, "SESSION_REVOKED");
+		assertThat(countLinks(UUID.fromString(oldId))).isZero();
+		var returned = read(socialLogin("apple", "MOBILE", providerProof("apple", "MOBILE", identity, email)), 200).path("session");
+		assertThat(returned.path("accountId").asText()).isNotEqualTo(oldId);
+		assertThat(returned.path("accountStage").asText()).isEqualTo("PROFILE_REQUIRED");
+	}
+
+	@Test
 	@DisplayName("[exchangeSocialAuthorization] Should Reject Uncorrelated Or Invalid Responses - When Verifier, Channel Or Signed Claims Differ")
 	void shouldRejectUncorrelatedOrInvalidResponsesWhenVerifierChannelOrSignedClaimsDiffer() throws Exception {
 		var flow = start("google", "MOBILE");

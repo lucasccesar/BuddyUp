@@ -532,7 +532,11 @@ paths:
       tags: [Accounts]
       operationId: deleteCurrentAccount
       summary: Excluir a conta após confirmação de identidade
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: implemented
+      description: >-
+        Use uma prova DELETE_ACCOUNT da mesma sessão. A exclusão remove dados de acesso e do perfil,
+        revoga as sessões e encerra vagas, disponibilidades, pedidos e amizades afetados.
+        O histórico das interações permanece vinculado a um identificador sem perfil acessível.
       security:
         - webSession: []
           csrfToken: []
@@ -542,6 +546,11 @@ paths:
       responses:
         '204':
           description: Conta excluída e sessões revogadas.
+          headers:
+            Set-Cookie:
+              description: Credencial do navegador expirada.
+              schema: { type: string }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
         '401':
           $ref: '#/components/responses/SessionUnauthorized'
         '403':
@@ -2494,12 +2503,18 @@ components:
             IDENTITY_ALREADY_LINKED:
               value: { type: 'about:blank', title: Conflict, status: 409, code: IDENTITY_ALREADY_LINKED }
     FreshAuthenticationRequired:
-      description: A ação exige nova confirmação de acesso para a finalidade solicitada.
+      description: A ação exige confirmação recente de acesso. Comandos web também exigem origem confiável e prova CSRF.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ApiProblem'
-          example: { type: 'about:blank', title: Forbidden, status: 403, code: REAUTHENTICATION_REQUIRED }
+          examples:
+            REAUTHENTICATION_REQUIRED:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: REAUTHENTICATION_REQUIRED }
+            ORIGIN_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+            CSRF_INVALID:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
     AccountRequestForbidden:
       description: Origem ou CSRF recusado, permissão insuficiente ou confirmação de acesso necessária.
       content:
