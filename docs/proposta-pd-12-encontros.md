@@ -71,6 +71,9 @@ Estas operações e seus campos estão no OpenAPI. A implementação ocorre nas 
 | --- | --- |
 | `POST /v1/publications` | Criar `SPOT_GROUP` ou `RECURRING_RECRUITMENT`; resposta `201` com `Location` e `expiresAt`. |
 | `GET /v1/publications/{id}` | Ler estado, posições, ocupação e prazos atualizados. |
+| `GET /v1/matchmaking/home` | Consultar as contagens dos quatro fluxos para cada jogo ativo do próprio perfil. |
+| `GET /v1/matchmaking/discovery` | Buscar publicações e disponibilidades vigentes em um fluxo, com filtros por jogo e idioma. |
+| `GET /v1/matchmaking/activities` | Consultar publicações, disponibilidades e interações da própria pessoa. |
 | `PATCH /v1/publications/{id}` | Editar posições/requisitos; preservar candidaturas que ainda têm opção compatível. |
 | `POST /v1/publications/{id}/close` | Encerrar explicitamente pelo autor. |
 | `POST /v1/publications/{id}/renew` | Renovar anúncio recorrente sem perder o tempo restante. |
@@ -119,6 +122,12 @@ A #36 aplica RF-018 em `AvailabilityService` e `InvitationService`. A disponibil
 O aceite ocupa a posição, encerra a busca recorrente ativa e fecha os demais convites recorrentes pendentes daquele jogo na mesma transação. O filtro inclui convites feitos em ciclos anteriores de disponibilidade. Outros jogos e a busca para jogar agora seguem ativos conforme seus próprios prazos. Quando a posição fica lotada, candidaturas com outra posição compatível continuam pendentes.
 
 O site e o app podem usar `RECURRING_PLAYER` e `RECURRING_INVITATION` nas operações existentes. As versões instaladas continuam usando os campos já contratados para os convites pontuais. A implementação do chat pertence à #49. Consulte o [OpenAPI](../api/openapi.yaml).
+
+### Home, descoberta e atividades no backend
+
+A #38 aplica RF-009 e RF-024 em `MatchmakingQueryService`. A Home retorna quatro contagens por jogo ativo do próprio perfil, incluindo jogos sem resultados. A descoberta lista itens vigentes de outras pessoas. Quando há filtro de idioma, basta o perfil corresponder a um dos idiomas informados. A busca e a Home excluem contas inativas e bloqueios nos dois sentidos, e o detalhe por ID devolve `404` para os mesmos casos de conta ou bloqueio. A emissão de bloqueios e seus efeitos sobre amizades, interações e avisos pertencem à #55.
+
+Minhas atividades reúne publicações e disponibilidades próprias, candidaturas enviadas ou recebidas e convites dos quais a pessoa participa. Atividades finalizadas saem da listagem quando completam sete dias, com a data de aceite, encerramento ou vencimento conforme o estado. Publicações lotadas contam a partir do preenchimento. A busca e o histórico oferecem cursor com desempate e limite de 1 a 100. As três consultas exigem sessão e usam os mesmos formatos no site e no app. Consulte o [OpenAPI](../api/openapi.yaml).
 
 Comandos inválidos retornam `application/problem+json`. Proposta de códigos estáveis: `PUBLICATION_NOT_FOUND`, `AVAILABILITY_NOT_FOUND`, `INTERACTION_NOT_FOUND` (`404` para recurso inexistente ou invisível); `ACTION_FORBIDDEN` (`403`); `PUBLICATION_LIMIT_REACHED`, `INTERACTION_EXPIRED`, `SLOT_UNAVAILABLE`, `STATE_CONFLICT` (`409`); `INCOMPATIBLE_REQUIREMENTS` (`422`). Uma incompatibilidade comprovada bloqueia o aceite. Dados que o catálogo não consegue verificar geram aviso conforme a [decisão da #22](catalogo-elegibilidade.md), sem afirmar compatibilidade definitiva.
 

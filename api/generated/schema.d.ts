@@ -479,6 +479,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/matchmaking/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumir Encontros nos jogos do próprio perfil
+         * @description Para cada jogo ativo do perfil, conta publicações e disponibilidades visíveis nos quatro fluxos. Os itens da própria pessoa e de contas bloqueadas em qualquer sentido ficam fora das contagens.
+         */
+        get: operations["getHomeSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matchmaking/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Buscar publicações ou disponibilidades visíveis
+         * @description Lista itens vigentes de outras pessoas na área selecionada. Aplica filtros e bloqueios antes de paginar. Ordena pela criação mais recente e desempata pelo ID.
+         */
+        get: operations["searchDiscovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matchmaking/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar as atividades da pessoa autenticada
+         * @description Inclui publicações e disponibilidades próprias e interações das quais a pessoa participa. Exibe itens em andamento e itens finalizados há menos de sete dias. A ordenação usa o instante da finalização quando disponível e a criação nos demais casos, com desempate por tipo e ID.
+         */
+        get: operations["listOwnActivities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/publications": {
         parameters: {
             query?: never;
@@ -510,7 +570,7 @@ export interface paths {
         };
         /**
          * Consultar publicação e posições atualizadas
-         * @description O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação.
+         * @description O prazo é avaliado pelo relógio do servidor nos dois tipos de publicação. Publicações de contas inativas ou bloqueadas em qualquer sentido retornam 404.
          */
         get: operations["getPublication"];
         put?: never;
@@ -648,7 +708,7 @@ export interface paths {
         };
         /**
          * Consultar disponibilidade por jogo
-         * @description Consulta um item pontual ou recorrente por ID com sessão autenticada.
+         * @description Consulta um item pontual ou recorrente por ID com sessão autenticada. Itens de contas inativas ou bloqueadas em qualquer sentido retornam 404.
          */
         get: operations["getAvailability"];
         put?: never;
@@ -1363,6 +1423,65 @@ export interface components {
             quantity: number;
             open: number;
             requirements: components["schemas"]["PositionRequirements"];
+        };
+        /** @enum {string} */
+        DiscoveryKind: "SPOT_GROUP" | "SPOT_PLAYER" | "RECURRING_RECRUITMENT" | "RECURRING_PLAYER";
+        DiscoveryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DiscoveryKind"];
+            /** Format: uuid */
+            playerId: string;
+            /** Format: uuid */
+            gameId: string;
+            /**
+             * Format: uuid
+             * @description Nulo para disponibilidades por jogo.
+             */
+            modeId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        DiscoveryPage: {
+            items: components["schemas"]["DiscoveryItem"][];
+            nextCursor: string | null;
+        };
+        MatchmakingHome: {
+            games: components["schemas"]["HomeGameSummary"][];
+        };
+        HomeGameSummary: {
+            /** Format: uuid */
+            gameId: string;
+            spotGroups: number;
+            spotPlayers: number;
+            recurringRecruitments: number;
+            recurringPlayers: number;
+        };
+        MatchmakingActivity: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "SPOT_GROUP" | "SPOT_PLAYER" | "RECURRING_RECRUITMENT" | "RECURRING_PLAYER" | "SPOT_APPLICATION" | "RECURRING_APPLICATION" | "SPOT_INVITATION" | "RECURRING_INVITATION";
+            /** @enum {string} */
+            status: "ACTIVE" | "OPEN" | "FULL" | "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "CLOSED" | "EXPIRED" | "RECONFIRMATION_REQUIRED";
+            closeReason: string | null;
+            /** Format: uuid */
+            gameId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Instante do estado final para o histórico. Nulo enquanto o item está em andamento.
+             */
+            finishedAt: string | null;
+        };
+        MatchmakingActivityPage: {
+            items: components["schemas"]["MatchmakingActivity"][];
+            nextCursor: string | null;
         };
         Publication: {
             /** Format: uuid */
@@ -2979,6 +3098,95 @@ export interface operations {
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["ProfileForbidden"];
             404: components["responses"]["ProfileGameNotFound"];
+        };
+    };
+    getHomeSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Jogos ativos do perfil com contagens por fluxo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchmakingHome"];
+                };
+            };
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    searchDiscovery: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["DiscoveryKind"];
+                gameId?: string;
+                /**
+                 * @description Lista de idiomas separados por vírgula. Basta o perfil informar um dos idiomas solicitados.
+                 * @example [
+                 *       "pt-BR",
+                 *       "en-US"
+                 *     ]
+                 */
+                languages?: string[];
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de itens visíveis no fluxo informado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryPage"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    listOwnActivities: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página do histórico da pessoa autenticada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchmakingActivityPage"];
+                };
+            };
+            400: components["responses"]["MatchmakingValidationFailed"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MatchmakingForbidden"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     createPublication: {

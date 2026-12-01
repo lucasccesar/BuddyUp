@@ -34,7 +34,7 @@ class PublicationRepository {
 	void expirePrevious(PublicationKind kind, UUID ownerId, Mode mode, OffsetDateTime now) {
 		jdbc.update("""
 				with expired as (
-				    update %1$s_publication set status = 'EXPIRED', revision = revision + 1
+				    update %1$s_publication set status = 'EXPIRED', revision = revision + 1, finished_at = expires_at
 				    where owner_id = ? and source_catalog = ? and game_id = ? and status = 'OPEN' and expires_at <= ?
 				    returning id
 				)
@@ -98,14 +98,18 @@ class PublicationRepository {
 				""".formatted(prefix), publication.id(), positionId);
 		if (updated != 1) throw new IllegalStateException("Open position required");
 		var status = jdbc.queryForObject("""
-				update %1$s_publication publication set revision = revision + 1,
-				    status = case when exists (
+				with remaining as (
+				    select exists (
 				        select 1 from %1$s_publication_position position
-				        where position.publication_id = publication.id and position.display_order is not null
+				        where position.publication_id = ? and position.display_order is not null
 				          and position.occupied < position.quantity
-				    ) then 'OPEN' else 'FULL' end
-				where id = ? returning status
-				""".formatted(prefix), String.class, publication.id());
+				    ) as has_open_position
+				)
+				update %1$s_publication publication set revision = revision + 1,
+				    status = case when remaining.has_open_position then 'OPEN' else 'FULL' end,
+				    finished_at = case when remaining.has_open_position then null else ?::timestamptz end
+				from remaining where publication.id = ? returning status
+				""".formatted(prefix), String.class, publication.id(), now, publication.id());
 		if ("FULL".equals(status)) {
 			jdbc.update("""
 					update %s_application set status = 'CLOSED', close_reason = 'SLOT_FILLED', closed_at = ?
@@ -114,11 +118,11 @@ class PublicationRepository {
 		}
 	}
 
-	void close(PublicationRow publication) {
+	void close(PublicationRow publication, OffsetDateTime now) {
 		jdbc.update("""
-				update %s_publication set status = 'CLOSED', close_reason = 'AUTHOR_CLOSED', revision = revision + 1
+				update %s_publication set status = 'CLOSED', close_reason = 'AUTHOR_CLOSED', revision = revision + 1, finished_at = ?
 				where id = ?
-				""".formatted(prefix(publication.kind())), publication.id());
+				""".formatted(prefix(publication.kind())), now, publication.id());
 	}
 
 	List<PendingApplication> pendingApplications(PublicationRow publication) {
@@ -159,7 +163,7 @@ class PublicationRepository {
 
 	void reopen(PublicationRow publication, OffsetDateTime expiresAt) {
 		jdbc.update("""
-				update %s_publication set status = 'OPEN', close_reason = null, expires_at = ?, revision = ?
+				update %s_publication set status = 'OPEN', close_reason = null, expires_at = ?, revision = ?, finished_at = null
 				where id = ?
 				""".formatted(prefix(publication.kind())), expiresAt, publication.revision() + 1, publication.id());
 	}
@@ -172,9 +176,11 @@ class PublicationRepository {
 		if (updated != 1) throw new IllegalStateException("Occupied position required");
 	}
 
-	void markExpired(PublicationRow publication) {
-		jdbc.update("update %s_publication set status = 'EXPIRED', revision = ? where id = ?".formatted(prefix(publication.kind())),
-				publication.revision() + 1, publication.id());
+	void markExpired(PublicationRow publication, OffsetDateTime now) {
+		jdbc.update("""
+				update %s_publication set status = 'EXPIRED', revision = ?, finished_at = least(expires_at, ?)
+				where id = ?
+				""".formatted(prefix(publication.kind())), publication.revision() + 1, now, publication.id());
 	}
 
 	private String prefix(PublicationKind kind) {

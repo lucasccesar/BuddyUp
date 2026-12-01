@@ -42,7 +42,7 @@ class InvitationRepository {
 				update %s_invitation set status = ?, close_reason = ?, accepted_at = ?, closed_at = ?
 				where id = ? and status = 'PENDING'
 				""".formatted(prefix(invite.kind())), status.name(), reason, status == InteractionStatus.ACCEPTED ? now : null,
-				status == InteractionStatus.CLOSED ? now : null, invite.id());
+				status != InteractionStatus.ACCEPTED ? now : null, invite.id());
 	}
 
 	void closeForCancellation(Availability item, OffsetDateTime now) {

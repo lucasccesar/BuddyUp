@@ -46,8 +46,8 @@ class AvailabilityController {
 
 	@GetMapping("/{availabilityId}")
 	ResponseEntity<Availability> getAvailability(@PathVariable UUID availabilityId, HttpServletRequest request) {
-		sessions.activeAccount(request, false);
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(availabilities.getAvailability(availabilityId));
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(availabilities.getAvailability(sessions.activeAccount(request, false), availabilityId));
 	}
 
 	@DeleteMapping("/{availabilityId}")
