@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.AccountDeleted;
+import com.buddyup.api.accounts.AccountSuspended;
 import com.buddyup.api.accounts.PlayerGameRemoved;
 
 @Component
@@ -77,6 +78,12 @@ class PlayerEncounterClosure {
 	@Transactional(propagation = Propagation.MANDATORY)
 	void closeForDeletedAccount(AccountDeleted event) {
 		closeEncounters(event.playerId(), event.occurredAt(), "ACCOUNT_DELETED", null, null);
+	}
+
+	@EventListener
+	@Transactional(propagation = Propagation.MANDATORY)
+	void closeForSuspendedAccount(AccountSuspended event) {
+		closeEncounters(event.playerId(), event.occurredAt(), "ACCOUNT_SUSPENDED", null, null);
 	}
 
 	private void closeEncounters(UUID player, OffsetDateTime now, String reason, String source, UUID game) {

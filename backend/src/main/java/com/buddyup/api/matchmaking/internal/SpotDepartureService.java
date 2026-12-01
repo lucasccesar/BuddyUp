@@ -96,7 +96,9 @@ class SpotDepartureService {
 		}
 		var interaction = participation.application() != null ? applications.find(SPOT, id).viewAt(updated, now)
 				: invitations.find(InvitationKind.SPOT, id).viewAt(now, updated);
-		return new DepartureOutcome(interaction, updated == null ? null : PublicationView.from(updated, publications.positions(updated)));
+		boolean visible = updated != null && updated.visibility() == PublicationVisibility.VISIBLE
+				&& active.contains(reference.ownerId());
+		return new DepartureOutcome(interaction, visible ? PublicationView.from(updated, publications.positions(updated)) : null);
 	}
 
 	private PublicationRow releasePosition(PublicationRow publication, Participation participant, boolean ownerActive,

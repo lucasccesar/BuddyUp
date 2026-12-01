@@ -35,7 +35,7 @@ class PlayerProfileController {
 	@GetMapping("/{playerId}")
 	ResponseEntity<PlayerProfileView> playerProfile(@PathVariable UUID playerId, HttpServletRequest request) {
 		credentials.activeAccount(request, false);
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(profiles.profile(playerId));
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(profiles.publicProfile(playerId));
 	}
 
 	@PutMapping("/me")

@@ -16,14 +16,16 @@ import com.buddyup.api.catalog.MatchmakingCatalog;
 @Service
 class AccountDeletionService {
 	private final AccountRecovery recovery;
+	private final AccountSessions sessions;
 	private final MatchmakingCatalog catalog;
 	private final JdbcTemplate jdbc;
 	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
-	AccountDeletionService(AccountRecovery recovery, MatchmakingCatalog catalog, JdbcTemplate jdbc,
+	AccountDeletionService(AccountRecovery recovery, AccountSessions sessions, MatchmakingCatalog catalog, JdbcTemplate jdbc,
 			ApplicationEventPublisher events, Clock clock) {
 		this.recovery = recovery;
+		this.sessions = sessions;
 		this.catalog = catalog;
 		this.jdbc = jdbc;
 		this.events = events;
@@ -48,7 +50,7 @@ class AccountDeletionService {
 		jdbc.update("delete from buddyup.profile_language where profile_id = ?", player);
 		jdbc.update("delete from buddyup.player_game_profile where account_id = ?", player);
 		jdbc.update("delete from buddyup.player_profile where account_id = ?", player);
-		jdbc.update("update buddyup.account_session set revoked_at = ? where account_id = ? and revoked_at is null", now, player);
+		sessions.revokeAll(player, now);
 		jdbc.update("""
 				update buddyup.account set state = 'DELETED', deleted_at = ?, session_epoch = session_epoch + 1,
 				    email_normalized = null, email_verified_at = null, password_hash = null,

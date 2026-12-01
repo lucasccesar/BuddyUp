@@ -45,6 +45,35 @@ record EvidenceAccessRequest(@NotBlank @JsonDeserialize(using = ReportReasonDese
 	}
 }
 
+enum ModerationActionType {
+	HIDE_CONTENT, REMOVE_PUBLICATION, SUSPEND_ACCOUNT, REVIEW_AGE;
+
+	@JsonCreator
+	public static ModerationActionType fromValue(String value) {
+		return valueOf(value);
+	}
+}
+
+enum AgeReviewOutcome {
+	ELIGIBLE, UNDERAGE, INCONCLUSIVE;
+
+	@JsonCreator
+	public static AgeReviewOutcome fromValue(String value) {
+		return valueOf(value);
+	}
+}
+
+record ModerationActionRequest(@NotNull UUID id, @NotNull ModerationActionType type, AgeReviewOutcome ageOutcome,
+		@NotBlank @JsonDeserialize(using = ReportReasonDeserializer.class) String reason) {
+	@JsonAnySetter
+	void rejectUnknownField(String field, Object value) {
+		throw new IllegalArgumentException("Unknown moderation action field");
+	}
+}
+
+record ModerationAction(UUID id, UUID reportId, UUID actorId, UUID subjectId, ModerationActionType type,
+		AgeReviewOutcome ageOutcome, String reason, boolean changed, OffsetDateTime occurredAt) {}
+
 record ReportReceipt(UUID id, OffsetDateTime createdAt) {}
 
 record ReportSummary(UUID id, ReportTargetType targetType, OffsetDateTime createdAt) {}

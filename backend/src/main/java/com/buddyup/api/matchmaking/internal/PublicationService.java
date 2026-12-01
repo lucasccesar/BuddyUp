@@ -13,15 +13,17 @@ import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.accounts.MatchmakingProfiles;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
+import com.buddyup.api.matchmaking.PublicationModeration;
 
 @Service
-class PublicationService {
+class PublicationService implements PublicationModeration {
 	private final PublicationRepository repository;
 	private final DiscoveryRepository discovery;
 	private final InvitationRepository invitations;
@@ -78,10 +80,27 @@ class PublicationService {
 	}
 
 	private PublicationView visiblePublication(UUID viewer, PublicationRow publication) {
-		if (!discovery.canView(viewer, publication.ownerId())) {
+		if (publication.visibility() != PublicationVisibility.VISIBLE || !discovery.canView(viewer, publication.ownerId())) {
 			throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
 		}
 		return PublicationView.from(publication, repository.positions(publication));
+	}
+
+	@Override
+	@Transactional(propagation = Propagation.MANDATORY)
+	public boolean withdrawPublication(UUID publicationId, boolean remove, OffsetDateTime now) {
+		var publication = lookup(publicationId, true);
+		if (publication == null) return false;
+		var visibility = remove ? PublicationVisibility.REMOVED : PublicationVisibility.HIDDEN;
+		if (publication.visibility() == visibility || publication.visibility() == PublicationVisibility.REMOVED) return false;
+		var current = publication.effectiveAt(now);
+		if (current.status() != publication.status()) repository.expire(publication, now);
+		repository.withdraw(current, visibility, now);
+		if (current.status() == PublicationStatus.OPEN || current.status() == PublicationStatus.FULL) {
+			repository.closePendingApplications(current, now);
+			invitations.closeForPublication(current, now);
+		}
+		return true;
 	}
 
 	@Transactional
@@ -212,15 +231,22 @@ class PublicationService {
 
 	private PublicationRow lockOwned(UUID id, UUID ownerId) {
 		var publication = find(id, true);
+		if (publication.visibility() != PublicationVisibility.VISIBLE) {
+			throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
+		}
 		if (!publication.ownerId().equals(ownerId)) throw new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
 		return publication;
 	}
 
 	private PublicationRow find(UUID id, boolean lock) {
-		var publication = repository.find(PublicationKind.SPOT_GROUP, id, lock);
-		if (publication == null) publication = repository.find(PublicationKind.RECURRING_RECRUITMENT, id, lock);
+		var publication = lookup(id, lock);
 		if (publication == null) throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
 		return publication;
+	}
+
+	private PublicationRow lookup(UUID id, boolean lock) {
+		var publication = repository.find(PublicationKind.SPOT_GROUP, id, lock);
+		return publication == null ? repository.find(PublicationKind.RECURRING_RECRUITMENT, id, lock) : publication;
 	}
 
 	private void lockActiveOwner(UUID ownerId) {
