@@ -334,7 +334,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Excluir a conta após confirmação de identidade */
+        /**
+         * Excluir a conta após confirmação de identidade
+         * @description Use uma prova DELETE_ACCOUNT da mesma sessão. A exclusão remove dados de acesso e do perfil, revoga as sessões e encerra vagas, disponibilidades, pedidos e amizades afetados. O histórico das interações permanece vinculado a um identificador sem perfil acessível.
+         */
         delete: operations["deleteCurrentAccount"];
         options?: never;
         head?: never;
@@ -2010,20 +2013,12 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
-        /** @description A ação exige nova confirmação de acesso para a finalidade solicitada. */
+        /** @description A ação exige confirmação recente de acesso. Comandos web também exigem origem confiável e prova CSRF. */
         FreshAuthenticationRequired: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                /**
-                 * @example {
-                 *       "type": "about:blank",
-                 *       "title": "Forbidden",
-                 *       "status": 403,
-                 *       "code": "REAUTHENTICATION_REQUIRED"
-                 *     }
-                 */
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
@@ -2910,6 +2905,9 @@ export interface operations {
             /** @description Conta excluída e sessões revogadas. */
             204: {
                 headers: {
+                    /** @description Credencial do navegador expirada. */
+                    "Set-Cookie"?: string;
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content?: never;

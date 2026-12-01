@@ -7,8 +7,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.buddyup.api.accounts.AccountDeleted;
 
 @Repository
 class FriendshipRepository {
@@ -17,6 +22,21 @@ class FriendshipRepository {
 	FriendshipRepository(JdbcTemplate jdbc) {
 		this.jdbc = jdbc;
 	}
+
+	@EventListener
+	@Transactional(propagation = Propagation.MANDATORY)
+	void closeForDeletedAccount(AccountDeleted event) {
+		jdbc.update("""
+				with affected as (
+				    select id from buddyup.friendship where status in ('PENDING', 'ACCEPTED')
+				    and (requester_id = ? or recipient_id = ?) order by id for update
+				)
+				update buddyup.friendship f
+				set status = case f.status when 'PENDING' then 'CANCELLED' else 'REMOVED' end, updated_at = ?
+				from affected where f.id = affected.id
+				""", event.playerId(), event.playerId(), event.occurredAt());
+	}
+
 	boolean insert(Friendship friendship) {
 		return jdbc.update("""
 				insert into buddyup.friendship (id, requester_id, recipient_id, status, created_at, updated_at)
