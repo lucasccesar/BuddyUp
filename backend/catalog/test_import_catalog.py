@@ -8,6 +8,7 @@ from uuid import UUID
 import psycopg
 from openpyxl import Workbook
 
+from catalog_batch import stage_batch
 from catalog_format import TABLES
 from import_catalog import apply_snapshot, read_snapshot
 
@@ -53,7 +54,7 @@ class CatalogImportTest(unittest.TestCase):
             for migration in ordered_migrations:
                 self.connection.execute(migration.read_text(encoding="utf-8"))
 
-    def make_workbook(self, mode_game=GAME, name="Active game", player_rows=False, formula=False):
+    def make_workbook(self, mode_game=GAME, name="Active game", player_rows=False, formula=False, mode_active=True):
         book = Workbook()
         book.active.title = "00_LEIA-ME"
         book.active.append(["Ignored"])
@@ -66,7 +67,7 @@ class CatalogImportTest(unittest.TestCase):
             ],
             "game_modes": [
                 {"id": MODE, "game_id": mode_game, "name": "Competitive", "code": "competitive",
-                 "uses_roles": False, "is_ranked": True, "is_active": True, "source_catalog": "Origin A"},
+                 "uses_roles": False, "is_ranked": True, "is_active": mode_active, "source_catalog": "Origin A"},
                 {"id": MISSING, "game_id": INACTIVE, "name": "Hidden mode", "code": "hidden",
                  "uses_roles": False, "is_ranked": False, "is_active": True, "source_catalog": "Origin A"},
             ],
@@ -112,6 +113,62 @@ class CatalogImportTest(unittest.TestCase):
         book.save(path)
         book.close()
         return path
+
+    def test_stages_additions_and_updates_without_changing_the_live_catalog(self):
+        initial = read_snapshot(self.make_workbook())
+        apply_snapshot(self.connection, initial)
+        workbook = self.make_workbook(name="Renamed game", mode_active=False)
+        staged = stage_batch(self.connection, read_snapshot(workbook), workbook.name)
+        self.assertEqual("READY", staged["status"])
+        self.assertEqual(["Origin A", "Origin B"], staged["sources"])
+        changes = {sheet["table"]: sheet for sheet in staged["preview"]}
+        self.assertEqual((0, 1, 3), tuple(changes["games"][key] for key in ("added", "updated", "unchanged")))
+        change, = changes["games"]["sample"]
+        self.assertEqual("UPDATED", change["action"])
+        self.assertEqual({"source_catalog": "Origin A", "id": str(GAME)}, change["key"])
+        self.assertEqual("Active game", change["before"]["name"])
+        self.assertEqual("Renamed game", change["after"]["name"])
+        self.assertEqual(1, changes["game_modes"]["updated"])
+        with self.connection.transaction():
+            self.assertEqual(("Active game",), self.connection.execute("""
+                select name from buddyup.catalog_games where source_catalog = 'Origin A' and id = %s
+            """, (GAME,)).fetchone())
+            self.assertEqual((True,), self.connection.execute("""
+                select is_active from buddyup.catalog_game_modes where source_catalog = 'Origin A' and id = %s
+            """, (MODE,)).fetchone())
+
+    def test_stages_an_invalid_batch_with_its_errors_and_without_a_payload(self):
+        workbook = self.make_workbook(mode_game=OTHER_ORIGIN)
+        staged = stage_batch(self.connection, read_snapshot(workbook), workbook.name)
+        self.assertEqual("INVALID", staged["status"])
+        self.assertEqual([], staged["preview"])
+        self.assertIn(("game_modes", 2, "game_id"),
+                      [(error["sheet"], error["row"], error["column"]) for error in staged["errors"]])
+        with self.connection.transaction():
+            self.assertEqual((None,), self.connection.execute("""
+                select payload from buddyup.catalog_import_batch where id = %s
+            """, (staged["batchId"],)).fetchone())
+            self.assertEqual(0, self.connection.execute("select count(*) from buddyup.catalog_games").fetchone()[0])
+
+    def test_reimports_a_staged_snapshot_without_duplicates_or_changes(self):
+        workbook = self.make_workbook()
+        snapshot = read_snapshot(workbook)
+        first = stage_batch(self.connection, snapshot, workbook.name)
+        self.assertEqual("READY", first["status"])
+        self.assertEqual(4, next(row for row in first["preview"] if row["table"] == "games")["added"])
+        with self.connection.transaction():
+            self.connection.execute("""
+                select buddyup.catalog_process_batch(payload, true) from buddyup.catalog_import_batch where id = %s
+            """, (first["batchId"],))
+        second = stage_batch(self.connection, snapshot, workbook.name)
+        self.assertEqual("READY", second["status"])
+        self.assertTrue(all(row["added"] == row["updated"] == 0 for row in second["preview"]))
+        with self.connection.transaction():
+            self.connection.execute("""
+                select buddyup.catalog_process_batch(payload, true) from buddyup.catalog_import_batch where id = %s
+            """, (second["batchId"],))
+            self.assertEqual(4, self.connection.execute("select count(*) from buddyup.catalog_games").fetchone()[0])
+            self.assertEqual(2, self.connection.execute("select count(*) from buddyup.catalog_game_modes").fetchone()[0])
 
     def test_loads_scoped_references_and_selects_active_catalog(self):
         snapshot = read_snapshot(self.make_workbook())

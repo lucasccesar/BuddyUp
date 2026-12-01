@@ -338,6 +338,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/catalog/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar o histórico de lotes do catálogo
+         * @description Disponível para sessões web com cargo Catálogo ou Dono.
+         */
+        get: operations["listCatalogBatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/catalog/batches/{batchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: components["parameters"]["CatalogBatchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar prévia e erros de um lote
+         * @description Expõe as origens apenas para sessões web com cargo Catálogo ou Dono.
+         */
+        get: operations["getCatalogBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/catalog/batches/{batchId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: components["parameters"]["CatalogBatchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar uma prévia válida do catálogo
+         * @description Insere ou atualiza os registros do lote e preserva as chaves ausentes da planilha. Se o catálogo tiver mudado desde a prévia, exige uma nova prévia. Repetir a confirmação de um lote aplicado retorna o registro original.
+         */
+        post: operations["applyCatalogBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/catalog/modes/{modeId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modeId: components["parameters"]["ModeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desativar um modo e encerrar suas publicações afetadas
+         * @description Registra o autor e o motivo. Encerra as publicações abertas e lotadas e os pedidos ainda pendentes vinculados a elas. Um modo já desativado retorna 204.
+         */
+        post: operations["deactivateCatalogMode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/games": {
         parameters: {
             query?: never;
@@ -1083,6 +1169,57 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CatalogChangeReason: {
+            reason: string;
+        };
+        CatalogBatch: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            sha256: string;
+            /** @enum {string} */
+            status: "READY" | "INVALID" | "APPLIED";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            appliedAt: string | null;
+            /** Format: uuid */
+            appliedBy: string | null;
+            reason: string | null;
+        };
+        CatalogBatchPage: {
+            items: components["schemas"]["CatalogBatch"][];
+            nextCursor: string | null;
+        };
+        CatalogBatchDetails: {
+            batch: components["schemas"]["CatalogBatch"];
+            sources: string[];
+            preview: {
+                table: string;
+                added: number;
+                updated: number;
+                unchanged: number;
+                sample: {
+                    /** @enum {string} */
+                    action: "ADDED" | "UPDATED";
+                    key: {
+                        [key: string]: unknown;
+                    };
+                    before: {
+                        [key: string]: unknown;
+                    } | null;
+                    after: {
+                        [key: string]: unknown;
+                    };
+                }[];
+            }[];
+            errors: {
+                sheet: string;
+                row: number | null;
+                column: string | null;
+                reason: string;
+            }[];
+        };
         /** @enum {string} */
         FriendshipStatus: "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "REMOVED";
         CreateFriendship: {
@@ -1702,6 +1839,41 @@ export interface components {
         };
     };
     responses: {
+        /** @description Identificador, motivo ou paginação em formato inválido. */
+        CatalogAdminInvalidRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Operação reservada às sessões web autorizadas. Comandos exigem origem confiável e prova CSRF. */
+        CatalogAdminForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Lote inexistente. */
+        CatalogBatchNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Not Found",
+                 *       "status": 404,
+                 *       "code": "CATALOG_BATCH_NOT_FOUND"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
         /** @description Corpo ou campos inválidos, incluindo ausência da declaração de 18 anos ou mais. */
         RegistrationValidationFailed: {
             headers: {
@@ -2146,6 +2318,7 @@ export interface components {
         };
     };
     parameters: {
+        CatalogBatchId: string;
         IdentityProvider: "google" | "apple";
         ReauthenticationToken: string;
         /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
@@ -2789,6 +2962,146 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ApiProblem"];
                 };
             };
+        };
+    };
+    listCatalogBatches: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de lotes, começando pelos mais recentes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogBatchPage"];
+                };
+            };
+            400: components["responses"]["CatalogAdminInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["CatalogAdminForbidden"];
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    getCatalogBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: components["parameters"]["CatalogBatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prévia, origens internas e erros de validação. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogBatchDetails"];
+                };
+            };
+            400: components["responses"]["CatalogAdminInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["CatalogAdminForbidden"];
+            404: components["responses"]["CatalogBatchNotFound"];
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    applyCatalogBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: components["parameters"]["CatalogBatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogChangeReason"];
+            };
+        };
+        responses: {
+            /** @description Lote aplicado ao catálogo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogBatchDetails"];
+                };
+            };
+            400: components["responses"]["CatalogAdminInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["CatalogAdminForbidden"];
+            404: components["responses"]["CatalogBatchNotFound"];
+            /** @description Lote inválido, prévia desatualizada ou conflito com dados existentes. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            500: components["responses"]["MatchmakingUnexpected"];
+        };
+    };
+    deactivateCatalogMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modeId: components["parameters"]["ModeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogChangeReason"];
+            };
+        };
+        responses: {
+            /** @description Modo desativado. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["CatalogAdminInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["CatalogAdminForbidden"];
+            /** @description Modo inexistente. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Not Found",
+                     *       "status": 404,
+                     *       "code": "MODE_NOT_FOUND"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["ApiProblem"];
+                };
+            };
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     listGames: {

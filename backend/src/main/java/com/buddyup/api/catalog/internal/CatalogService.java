@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.catalog.MatchmakingCatalog;
@@ -44,6 +45,12 @@ class CatalogService implements MatchmakingCatalog {
         if (request == null || request.partySize() != null && request.partySize() < 1)
             throw CatalogFailure.invalidEligibility();
         return eligibility.evaluate(modeDetails(modeId), request);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockForPublication() {
+        repository.lockForPublication();
     }
 
     @Override

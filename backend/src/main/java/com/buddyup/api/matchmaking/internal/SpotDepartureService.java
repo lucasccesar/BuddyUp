@@ -69,6 +69,7 @@ class SpotDepartureService {
 		if (!actor.equals(removed ? reference.ownerId() : reference.participantId())) {
 			throw new PublicationFailure(HttpStatus.FORBIDDEN, "ACTION_FORBIDDEN");
 		}
+		if (reference.publicationId() != null) catalog.lockForPublication();
 		var active = accounts.lockActivePlayersForUpdate(reference.ownerId(), reference.participantId());
 		if (!active.contains(actor)) throw new PublicationFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED");
 		var publication = reference.publicationId() == null ? null : publications.find(SPOT, reference.publicationId(), true);

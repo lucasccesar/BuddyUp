@@ -78,3 +78,9 @@ As publicações guardam `finished_at` quando lotam, encerram ou expiram. Reabri
 A migração `V15__add_connection_compliments.sql` vincula as categorias ao jogo e garante uma submissão por participante e interação. A seleção de categorias tem chaves estrangeiras para o jogo da submissão e para as categorias. O perfil usa um índice por destinatário e agrega os totais no PostgreSQL.
 
 O envio bloqueia as duas contas em ordem de ID e relê a interação antes de gravar. A mesma ordem é usada na saída e pelo trabalhador do lembrete. A tarefa é gravada na transação do aceite e tem uma chave por interação. A V15 agenda também as conexões aceitas que ainda estão no prazo. Ao executar, a tarefa revalida a elegibilidade e registra o aviso interno com deduplicação por destinatário. Consulte as [regras de elogios por conexão](reconhecimento.md).
+
+### Lotes e desativação do catálogo
+
+A migração `V16__stage_catalog_imports.sql` guarda a prévia, os erros, o hash da planilha e a revisão do catálogo. A preparação compara os dados em tabelas temporárias sob um bloqueio compartilhado. A confirmação exige a mesma revisão, reaproveita os dados validados e grava o histórico. O SQL usa os tipos e chaves primárias das 17 tabelas de referência e limita a entrada a essas tabelas.
+
+O catálogo usa um bloqueio exclusivo para aplicar atualizações e desativar modos. Criação e reabertura de publicação adquirem o bloqueio compartilhado antes das contas e da publicação, para impedir a abertura de uma vaga durante a desativação do modo. O evento de desativação chega a Encontros na mesma transação e os índices parciais localizam as publicações abertas ou lotadas do modo. A API verifica a sessão, o cargo e o motivo antes da alteração. Consulte o [guia de gestão do catálogo](gestao-catalogo.md).

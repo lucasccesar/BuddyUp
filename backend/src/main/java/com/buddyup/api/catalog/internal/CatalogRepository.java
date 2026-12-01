@@ -18,6 +18,10 @@ class CatalogRepository {
         this.jdbc = jdbc;
     }
 
+    void lockForPublication() {
+        jdbc.query("select pg_advisory_xact_lock_shared(hashtext('buddyup:initial-catalog')::bigint)", row -> {});
+    }
+
     CatalogPage<CatalogGame> games(int limit, CatalogCursor cursor) {
         String filter = cursor == null ? "" : "where (lower(name), id) > (?, ?::uuid)";
         String sql = """
