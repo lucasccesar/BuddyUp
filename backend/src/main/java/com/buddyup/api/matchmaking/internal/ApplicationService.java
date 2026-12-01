@@ -17,12 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.buddyup.api.accounts.ActivePlayers;
 import com.buddyup.api.accounts.MatchmakingProfiles;
+import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 
 @Service
-class RecruitmentApplicationService {
-	private final RecruitmentApplicationRepository applications;
+class ApplicationService {
+	private final ApplicationRepository applications;
 	private final PublicationRepository publications;
 	private final PublicationRules rules;
 	private final ActivePlayers accounts;
@@ -30,7 +31,7 @@ class RecruitmentApplicationService {
 	private final MatchmakingCatalog catalog;
 	private final Clock clock;
 
-	RecruitmentApplicationService(RecruitmentApplicationRepository applications, PublicationRepository publications,
+	ApplicationService(ApplicationRepository applications, PublicationRepository publications,
 			PublicationRules rules, ActivePlayers accounts, MatchmakingProfiles profiles, MatchmakingCatalog catalog, Clock clock) {
 		this.applications = applications;
 		this.publications = publications;
@@ -45,10 +46,11 @@ class RecruitmentApplicationService {
 	InteractionView applyToPublication(UUID actor, UUID publicationId, ApplicationRequest request) {
 		var requested = new HashSet<>(request.positionIds());
 		if (requested.size() != request.positionIds().size()) throw PublicationFailure.invalid();
-		var reference = publication(publicationId, false);
+		var reference = publications.find(PublicationKind.SPOT_GROUP, publicationId, false);
+		if (reference == null) reference = publication(PublicationKind.RECURRING_RECRUITMENT, publicationId, false);
 		if (reference.ownerId().equals(actor)) throw forbidden();
 		lockParticipants(actor, reference.ownerId(), true);
-		var locked = publication(publicationId, true);
+		var locked = publication(reference.kind(), publicationId, true);
 		var now = now();
 		var current = locked.effectiveAt(now);
 		var positions = publications.positions(current);
@@ -76,25 +78,51 @@ class RecruitmentApplicationService {
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 	InteractionView getInteraction(UUID actor, UUID id) {
 		var app = application(id);
-		var publication = publication(app.publicationId(), false);
+		var publication = publication(app.kind(), app.publicationId(), false);
 		requireVisible(actor, app, publication);
 		return app.viewAt(publication, now());
 	}
 
-	@Transactional(noRollbackFor = RecruitmentRequirementsChanged.class)
+	@Transactional(noRollbackFor = ApplicationRequirementsChanged.class)
 	AcceptedInteraction acceptInteraction(UUID actor, UUID id) {
 		var reference = application(id);
-		var original = publication(reference.publicationId(), false);
+		var original = publication(reference.kind(), reference.publicationId(), false);
 		requireVisible(actor, reference, original);
 		if (!actor.equals(original.ownerId())) throw forbidden();
 		lockParticipants(actor, reference.applicantId(), true);
-		var locked = publication(reference.publicationId(), true);
+		var locked = publication(reference.kind(), reference.publicationId(), true);
 		var now = now();
 		var current = locked.effectiveAt(now);
-		var app = application(id);
+		var app = application(reference.kind(), id);
 		var positions = publications.positions(current);
 		if ("SLOT_FILLED".equals(app.closeReason())) throw PublicationFailure.slotUnavailable(current, positions);
-		requirePending(app, current, now);
+		requireStatus(app, current, now, InteractionStatus.PENDING);
+		var eligible = eligiblePosition(current, app, positions, now);
+		applications.accept(app, eligible.position().id(), now);
+		occupyPosition(current, positions, eligible.position(), eligible.mode(), now);
+		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED,
+				rules.warnings(eligible.mode(), eligible.position(), eligible.profile()));
+	}
+
+	@Transactional(noRollbackFor = ApplicationRequirementsChanged.class)
+	InteractionView reconfirmApplication(UUID actor, UUID id) {
+		var reference = application(PublicationKind.SPOT_GROUP, id);
+		var original = publication(reference.kind(), reference.publicationId(), false);
+		requireVisible(actor, reference, original);
+		if (!actor.equals(reference.applicantId())) throw forbidden();
+		lockParticipants(actor, original.ownerId(), true);
+		var locked = publication(reference.kind(), reference.publicationId(), true);
+		var now = now();
+		var current = locked.effectiveAt(now);
+		var app = application(reference.kind(), id);
+		requireStatus(app, current, now, InteractionStatus.RECONFIRMATION_REQUIRED);
+		eligiblePosition(current, app, publications.positions(current), now);
+		applications.reconfirm(id);
+		return application(reference.kind(), id).viewAt(current, now);
+	}
+
+	private EligiblePosition eligiblePosition(PublicationRow current, Application app, List<PublicationPositionRow> positions,
+			OffsetDateTime now) {
 		var requested = new HashSet<>(app.positionIds());
 		var open = positions.stream().filter(position -> position.open() > 0 && requested.contains(position.id())).toList();
 		if (current.status() != PublicationStatus.OPEN || open.isEmpty()) {
@@ -105,12 +133,10 @@ class RecruitmentApplicationService {
 		var position = mode == null ? null : open.stream().filter(option -> rules.canApply(mode, option, profile))
 				.findFirst().orElse(null);
 		if (position == null) {
-			applications.finish(id, InteractionStatus.CLOSED, "REQUIREMENTS_CHANGED", now);
-			throw new RecruitmentRequirementsChanged();
+			applications.finish(app, InteractionStatus.CLOSED, "REQUIREMENTS_CHANGED", now);
+			throw new ApplicationRequirementsChanged();
 		}
-		applications.accept(id, position.id(), now);
-		occupyPosition(current, positions, position, mode, now);
-		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED, rules.warnings(mode, position, profile));
+		return new EligiblePosition(position, mode, profile);
 	}
 
 	void occupyPosition(PublicationRow publication, List<PublicationPositionRow> positions, PublicationPositionRow position,
@@ -130,7 +156,7 @@ class RecruitmentApplicationService {
 		var closed = affected.stream().filter(application -> alternatives.stream().noneMatch(option ->
 				application.positionIds().contains(option.id()) && rules.canApply(mode, option, preferences.get(application.applicantId()))))
 				.map(PendingApplication::id).toList();
-		applications.closeApplicationsForFilledSlot(closed, now);
+		applications.closeApplicationsForFilledSlot(publication.kind(), closed, now);
 	}
 
 	@Transactional
@@ -145,38 +171,45 @@ class RecruitmentApplicationService {
 
 	private InteractionView finishPending(UUID actor, UUID id, InteractionStatus status, String reason) {
 		var reference = application(id);
-		var original = publication(reference.publicationId(), false);
+		var original = publication(reference.kind(), reference.publicationId(), false);
 		requireVisible(actor, reference, original);
 		UUID authorized = status == InteractionStatus.DECLINED ? original.ownerId() : reference.applicantId();
 		if (!actor.equals(authorized)) throw forbidden();
 		lockParticipants(actor, actor.equals(original.ownerId()) ? reference.applicantId() : original.ownerId(), false);
-		var current = publication(reference.publicationId(), true);
+		var current = publication(reference.kind(), reference.publicationId(), true);
 		var now = now();
-		requirePending(application(id), current, now);
-		applications.finish(id, status, reason, now);
-		return application(id).viewAt(current, now);
+		var app = application(reference.kind(), id);
+		requireStatus(app, current, now, InteractionStatus.PENDING);
+		applications.finish(app, status, reason, now);
+		return application(reference.kind(), id).viewAt(current, now);
 	}
 
-	private void requirePending(RecruitmentApplication app, PublicationRow publication, OffsetDateTime now) {
+	private void requireStatus(Application app, PublicationRow publication, OffsetDateTime now, InteractionStatus expected) {
 		var status = app.viewAt(publication, now).status();
 		if (status == InteractionStatus.EXPIRED) throw new PublicationFailure(HttpStatus.CONFLICT, "INTERACTION_EXPIRED");
-		if (status != InteractionStatus.PENDING) {
+		if (status != expected) {
 			throw new PublicationFailure(HttpStatus.CONFLICT, "STATE_CONFLICT", Map.of("interactionId", app.id(), "status", status));
 		}
 	}
 
-	private void requireVisible(UUID actor, RecruitmentApplication app, PublicationRow publication) {
+	private void requireVisible(UUID actor, Application app, PublicationRow publication) {
 		if (!app.applicantId().equals(actor) && !publication.ownerId().equals(actor)) throw interactionNotFound();
 	}
 
-	private RecruitmentApplication application(UUID id) {
+	private Application application(UUID id) {
 		var app = applications.find(id);
 		if (app == null) throw interactionNotFound();
 		return app;
 	}
 
-	private PublicationRow publication(UUID id, boolean lock) {
-		var publication = publications.find(PublicationKind.RECURRING_RECRUITMENT, id, lock);
+	private Application application(PublicationKind kind, UUID id) {
+		var app = applications.find(kind, id);
+		if (app == null) throw interactionNotFound();
+		return app;
+	}
+
+	private PublicationRow publication(PublicationKind kind, UUID id, boolean lock) {
+		var publication = publications.find(kind, id, lock);
 		if (publication == null) throw new PublicationFailure(HttpStatus.NOT_FOUND, "PUBLICATION_NOT_FOUND");
 		return publication;
 	}
@@ -199,8 +232,10 @@ class RecruitmentApplicationService {
 		return clock.instant().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
 	}
 
-	private static final class RecruitmentRequirementsChanged extends PublicationFailure {
-		RecruitmentRequirementsChanged() {
+	private record EligiblePosition(PublicationPositionRow position, Mode mode, GamePreferences profile) {}
+
+	private static final class ApplicationRequirementsChanged extends PublicationFailure {
+		ApplicationRequirementsChanged() {
 			super(HttpStatus.UNPROCESSABLE_CONTENT, "INCOMPATIBLE_REQUIREMENTS",
 					Map.of("status", InteractionStatus.CLOSED, "closeReason", "REQUIREMENTS_CHANGED"));
 		}

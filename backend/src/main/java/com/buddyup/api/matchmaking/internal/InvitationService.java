@@ -26,7 +26,7 @@ class InvitationService {
 	private final InvitationRepository invitations;
 	private final AvailabilityRepository availabilities;
 	private final PublicationRepository publications;
-	private final RecruitmentApplicationService applications;
+	private final ApplicationService applications;
 	private final PublicationRules rules;
 	private final ActivePlayers accounts;
 	private final CatalogProfileReferences games;
@@ -35,7 +35,7 @@ class InvitationService {
 	private final Clock clock;
 
 	InvitationService(InvitationRepository invitations, AvailabilityRepository availabilities,
-			PublicationRepository publications, RecruitmentApplicationService applications, PublicationRules rules, ActivePlayers accounts,
+			PublicationRepository publications, ApplicationService applications, PublicationRules rules, ActivePlayers accounts,
 			CatalogProfileReferences games, MatchmakingCatalog catalog, MatchmakingProfiles profiles, Clock clock) {
 		this.invitations = invitations;
 		this.availabilities = availabilities;
@@ -95,12 +95,13 @@ class InvitationService {
 		if (!active.contains(invite.inviterId())) throw conflict(invite.viewAt(now, publication));
 		var eligible = checkEligibility(invite.gameId(), actor, publication, invite.positionId(), now);
 		var warnings = List.<String>of();
-		if (invite.kind() == InvitationKind.RECURRING) {
+		if (publication != null) {
 			applications.occupyPosition(publication, eligible.positions(), eligible.position(), eligible.mode(), now);
+		}
+		if (invite.kind() == InvitationKind.RECURRING) {
 			availabilities.closeRecruitmentOnAcceptance(invite.availabilityId(), now);
 			warnings = rules.warnings(eligible.mode(), eligible.position(), eligible.profile());
 		} else {
-			if (publication != null) publications.occupyPosition(publication, invite.positionId(), now);
 			availabilities.closeSpotOnAcceptance(actor, now);
 		}
 		invitations.transition(invite, InteractionStatus.ACCEPTED, null, now);

@@ -250,6 +250,42 @@ class SpotInvitationHttpTest {
 	}
 
 	@Test
+	@DisplayName("[leaveAcceptedInteraction] Should Reopen The Position And Request Reconfirmation - When A Linked Invitee Leaves")
+	void shouldReopenThePositionAndRequestReconfirmationWhenALinkedInviteeLeaves() throws Exception {
+		var publication = createPublication();
+		var position = id(publication.path("positions").get(0));
+		var candidate = session();
+		var application = read(send("POST", PUBLICATIONS + "/" + id(publication) + "/applications",
+				Map.of("positionIds", List.of(position)), candidate), 201);
+		var item = createAvailability(player, gameId).get(0);
+		var linked = invite(inviter, item, publication);
+		read(send("POST", interaction(linked) + "/accept", null, player), 200);
+		assertThat(getInteraction(application, candidate).path("closeReason").asText()).isEqualTo("SLOT_FILLED");
+		clock.setInstant(START.plusSeconds(300));
+		var outcome = read(send("POST", interaction(linked) + "/leave", null, player), 200);
+		assertThat(outcome.path("interaction").path("closeReason").asText()).isEqualTo("PARTICIPANT_LEFT");
+		assertThat(outcome.path("publication").path("status").asText()).isEqualTo("OPEN");
+		assertThat(outcome.path("publication").path("positions").get(0).path("open").asInt()).isEqualTo(1);
+		assertThat(getInteraction(application, candidate).path("status").asText()).isEqualTo("RECONFIRMATION_REQUIRED");
+		assertThat(getAvailability(item).path("status").asText()).isEqualTo("CLOSED");
+	}
+
+	@Test
+	@DisplayName("[removeAcceptedParticipant] Should Record Removal Without A Publication - When An Accepted Invitation Is Direct")
+	void shouldRecordRemovalWithoutAPublicationWhenAnAcceptedInvitationIsDirect() throws Exception {
+		var item = createAvailability(player, gameId).get(0);
+		var direct = invite(inviter, item, null);
+		read(send("POST", interaction(direct) + "/accept", null, player), 200);
+		var outcome = read(send("POST", interaction(direct) + "/remove", null, inviter), 200);
+		assertThat(outcome.path("publication").isNull()).isTrue();
+		assertThat(outcome.path("interaction").path("closeReason").asText()).isEqualTo("AUTHOR_REMOVED");
+		assertThat(jdbc.queryForObject("""
+				select recipient_id from buddyup.activity_notice
+				where interaction_id = ? and kind = 'PARTICIPANT_REMOVED' and publication_id is null
+				""", UUID.class, id(direct))).isEqualTo(UUID.fromString(direct.path("recipientId").asText()));
+	}
+
+	@Test
 	@DisplayName("[getInteraction] Should Preserve Publication Closure - When The Linked Publication Expires First")
 	void shouldPreservePublicationClosureWhenLinkedPublicationExpiresFirst() throws Exception {
 		var publication = createPublication();

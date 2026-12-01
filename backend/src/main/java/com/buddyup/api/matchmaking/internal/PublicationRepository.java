@@ -127,7 +127,7 @@ class PublicationRepository {
 				    coalesce(array_agg(option.position_id) filter (where option.position_id is not null), '{}') as positions
 				from %1$s_application application
 				left join %1$s_application_position option on option.application_id = application.id
-				where application.publication_id = ? and application.status = 'PENDING'
+				where application.publication_id = ? and application.status in ('PENDING', 'RECONFIRMATION_REQUIRED')
 				group by application.id
 				""".formatted(prefix(publication.kind())), (row, index) -> new PendingApplication(row.getObject("id", UUID.class),
 				row.getObject("applicant_id", UUID.class), Set.of((UUID[]) row.getArray("positions").getArray())),
@@ -137,7 +137,7 @@ class PublicationRepository {
 	void closeIncompatibleApplication(PublicationKind kind, UUID id, OffsetDateTime now) {
 		jdbc.update("""
 				update %s_application set status = 'CLOSED', close_reason = 'REQUIREMENTS_CHANGED', closed_at = ?
-				where id = ? and status = 'PENDING'
+				where id = ? and status in ('PENDING', 'RECONFIRMATION_REQUIRED')
 				""".formatted(prefix(kind)), now, id);
 	}
 
@@ -148,20 +148,33 @@ class PublicationRepository {
 				""".formatted(prefix(publication.kind())), now, publication.id());
 	}
 
-	boolean hasOpenRecruitment(UUID owner, Mode mode) {
+	boolean hasOpenPublication(PublicationKind kind, UUID owner, Mode mode) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				select exists (
-				    select 1 from buddyup.recruitment_publication
+				    select 1 from %s_publication
 				    where owner_id = ? and source_catalog = ? and game_id = ? and status = 'OPEN'
 				)
-				""", Boolean.class, owner, mode.sourceCatalog(), mode.rawGameId()));
+				""".formatted(prefix(kind)), Boolean.class, owner, mode.sourceCatalog(), mode.rawGameId()));
 	}
 
-	void reopenRecruitment(PublicationRow publication, OffsetDateTime expiresAt) {
+	void reopen(PublicationRow publication, OffsetDateTime expiresAt) {
 		jdbc.update("""
-				update buddyup.recruitment_publication set status = 'OPEN', close_reason = null, expires_at = ?, revision = ?
+				update %s_publication set status = 'OPEN', close_reason = null, expires_at = ?, revision = ?
 				where id = ?
-				""", expiresAt, publication.revision() + 1, publication.id());
+				""".formatted(prefix(publication.kind())), expiresAt, publication.revision() + 1, publication.id());
+	}
+
+	void releasePosition(PublicationRow publication, UUID positionId) {
+		int updated = jdbc.update("""
+				update %s_publication_position set occupied = occupied - 1
+				where publication_id = ? and id = ? and occupied > 0
+				""".formatted(prefix(publication.kind())), publication.id(), positionId);
+		if (updated != 1) throw new IllegalStateException("Occupied position required");
+	}
+
+	void markExpired(PublicationRow publication) {
+		jdbc.update("update %s_publication set status = 'EXPIRED', revision = ? where id = ?".formatted(prefix(publication.kind())),
+				publication.revision() + 1, publication.id());
 	}
 
 	private String prefix(PublicationKind kind) {

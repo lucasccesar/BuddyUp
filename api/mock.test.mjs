@@ -218,6 +218,7 @@ test('documents no automatic reopening after 30 minutes from acceptance', async 
   const result = await response.json()
   assert.ok(Date.parse(result.interaction.closedAt) - Date.parse(result.interaction.acceptedAt) > 30 * 60_000)
   assert.equal(result.publication.status, 'EXPIRED')
+  assert.equal(result.publication.positions[0].open, 0)
   assert.equal(result.publication.expiresAt, '2026-11-29T20:20:00Z')
 })
 

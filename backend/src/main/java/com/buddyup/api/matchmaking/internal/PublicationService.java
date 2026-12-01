@@ -46,7 +46,7 @@ class PublicationService {
 	@Transactional
 	PublicationView createPublication(UUID ownerId, CreatePublication request) {
 		var kind = request.kind();
-		if (kind == PublicationKind.RECURRING_RECRUITMENT) lockActiveOwner(ownerId);
+		lockActiveOwner(ownerId);
 		var mode = activeMode(request.gameId(), request.modeId());
 		var positions = rules.validate(kind, mode, request.positions()).stream()
 				.map(input -> new PublicationPositionRow(UUID.randomUUID(), input.roleId(), input.quantity(), 0,
@@ -119,10 +119,10 @@ class PublicationService {
 		if (positions.stream().noneMatch(position -> position.open() > 0)) throw PublicationFailure.conflict(publication);
 		var mode = activeMode(publication.gameId(), publication.modeId());
 		repository.expirePrevious(publication.kind(), actorId, mode, now);
-		if (repository.hasOpenRecruitment(actorId, mode)) {
+		if (repository.hasOpenPublication(publication.kind(), actorId, mode)) {
 			throw new PublicationFailure(HttpStatus.CONFLICT, "PUBLICATION_LIMIT_REACHED");
 		}
-		repository.reopenRecruitment(publication, now.plusDays(RECRUITMENT_LIFETIME_DAYS));
+		repository.reopen(publication, now.plusDays(RECRUITMENT_LIFETIME_DAYS));
 		return PublicationView.from(repository.find(publication.kind(), id, false), positions);
 	}
 

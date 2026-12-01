@@ -50,6 +50,13 @@ class InvitationRepository {
 		closePending(kind, "availability_id = ?", item.id(), "AVAILABILITY_CANCELLED", now);
 	}
 
+	void closeAccepted(Invitation invite, String reason, OffsetDateTime now) {
+		jdbc.update("""
+				update %s_invitation set status = 'CLOSED', close_reason = ?, closed_at = ?
+				where id = ? and status = 'ACCEPTED'
+				""".formatted(prefix(invite.kind())), reason, now, invite.id());
+	}
+
 	void closeForOtherAcceptance(Invitation accepted, OffsetDateTime now) {
 		if (accepted.kind() == InvitationKind.SPOT) {
 			closePending(InvitationKind.SPOT, "recipient_id = ?", accepted.recipientId(), "OTHER_INVITATION_ACCEPTED", now);

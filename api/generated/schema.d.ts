@@ -604,7 +604,7 @@ export interface paths {
         put?: never;
         /**
          * Candidatar-se a uma ou mais posições compatíveis
-         * @description O backend atual cria candidaturas pendentes para recrutamento recorrente. Pelo menos uma posição informada precisa estar livre e compatível. Cada candidato pode ter uma candidatura pendente ou aceita por anúncio. A candidatura pontual e a conversa privada seguem nas entregas de seus fluxos.
+         * @description Cria uma candidatura pendente para uma vaga pontual ou um recrutamento recorrente. Pelo menos uma posição informada precisa estar livre e compatível. Cada candidato pode ter uma candidatura pendente, aceita ou aguardando reconfirmação por anúncio.
          */
         post: operations["applyToPublication"];
         delete?: never;
@@ -716,7 +716,7 @@ export interface paths {
         };
         /**
          * Consultar estado e prazo de candidatura ou convite
-         * @description Os participantes podem consultar convites pontuais e recorrentes e candidaturas de recrutamento recorrente.
+         * @description Os participantes podem consultar convites e candidaturas dos fluxos pontual e recorrente.
          */
         get: operations["getInteraction"];
         put?: never;
@@ -738,7 +738,7 @@ export interface paths {
         put?: never;
         /**
          * Aceitar uma candidatura ou um convite
-         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. Um aceite de SPOT_INVITATION encerra a disponibilidade pontual e os demais convites pontuais pendentes. No aceite de RECURRING_APPLICATION, o autor ocupa a primeira posição livre e compatível dentre as escolhidas pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com outra posição livre e compatível permanecem pendentes. Um aceite de RECURRING_INVITATION ocupa a posição vinculada e encerra a busca recorrente e os outros convites recorrentes pendentes desse jogo.
+         * @description Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422. Informação não verificável permite continuar com aviso. Um aceite de SPOT_INVITATION encerra a disponibilidade pontual e os demais convites pontuais pendentes. No aceite de uma candidatura, o autor ocupa a primeira posição livre e compatível dentre as escolhidas pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com outra posição livre e compatível permanecem pendentes. O aceite concorrente que perde a vaga recebe SLOT_UNAVAILABLE com o estado atual da publicação. Um aceite de RECURRING_INVITATION ocupa a posição vinculada e encerra a busca recorrente e os outros convites recorrentes pendentes desse jogo.
          */
         post: operations["acceptInteraction"];
         delete?: never;
@@ -760,7 +760,7 @@ export interface paths {
         put?: never;
         /**
          * Recusar candidatura ou convite pendente
-         * @description O destinatário pode recusar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
+         * @description O destinatário pode recusar convites e candidaturas dos dois fluxos enquanto pendentes.
          */
         post: operations["declineInteraction"];
         delete?: never;
@@ -782,7 +782,7 @@ export interface paths {
         put?: never;
         /**
          * Cancelar candidatura ou convite pendente enviado por si
-         * @description O remetente pode cancelar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
+         * @description O remetente pode cancelar convites e candidaturas dos dois fluxos enquanto pendentes.
          */
         post: operations["cancelInteraction"];
         delete?: never;
@@ -804,7 +804,7 @@ export interface paths {
         put?: never;
         /**
          * Desistir de uma posição após o aceite
-         * @description Se a publicação pontual estiver OPEN, devolve a posição sem alterar o prazo. Se estiver FULL e a saída ocorrer até 30 minutos após o aceite, reabre com novo prazo de 20 minutos e exige reconfirmação dos candidatos elegíveis. Após esse limite, a saída não reabre automaticamente a publicação.
+         * @description A pessoa aceita pode sair de uma candidatura ou convite pontual. Um convite direto tem publication nulo. Se a publicação pontual estiver OPEN, devolve a posição sem alterar o prazo. Se estiver FULL e a saída ocorrer até 30 minutos após o aceite, pode reabrir com prazo de 20 minutos e exigir reconfirmação dos candidatos elegíveis. Fora dessa janela, ou se o autor já tem outra vaga aberta no jogo, a publicação lotada fica EXPIRED.
          */
         post: operations["leaveAcceptedInteraction"];
         delete?: never;
@@ -826,7 +826,7 @@ export interface paths {
         put?: never;
         /**
          * Reconfirmar candidatura elegível após reabertura pontual
-         * @description Só RECONFIRMATION_REQUIRED volta a PENDING após nova verificação de elegibilidade.
+         * @description A pessoa candidata pode voltar de RECONFIRMATION_REQUIRED a PENDING antes do prazo da reabertura. O comando revalida a elegibilidade e a posição livre.
          */
         post: operations["reconfirmApplication"];
         delete?: never;
@@ -847,8 +847,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remover participante aceito de uma publicação própria
-         * @description Libera a posição e avisa o participante. Se a publicação pontual estava FULL e a remoção ocorre até 30 minutos após o aceite, reabre por 20 minutos.
+         * Remover participante aceito de uma publicação ou convite próprio
+         * @description O autor encerra uma participação pontual aceita, registra um aviso ao participante e libera a posição quando há publicação vinculada. A publicação segue a mesma regra de reabertura da saída voluntária.
          */
         post: operations["removeAcceptedParticipant"];
         delete?: never;
@@ -3582,10 +3582,12 @@ export interface operations {
                     "application/json": components["schemas"]["DepartureOutcome"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     reconfirmApplication: {
@@ -3608,11 +3610,13 @@ export interface operations {
                     "application/json": components["schemas"]["Interaction"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
             422: components["responses"]["MatchmakingIncompatible"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     removeAcceptedParticipant: {
@@ -3635,10 +3639,12 @@ export interface operations {
                     "application/json": components["schemas"]["DepartureOutcome"];
                 };
             };
+            400: components["responses"]["MatchmakingValidationFailed"];
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["MatchmakingForbidden"];
             404: components["responses"]["MatchmakingNotFound"];
             409: components["responses"]["MatchmakingStateConflict"];
+            500: components["responses"]["MatchmakingUnexpected"];
         };
     };
     listFriendships: {

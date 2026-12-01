@@ -1107,12 +1107,11 @@ paths:
       tags: [Matchmaking]
       operationId: applyToPublication
       summary: Candidatar-se a uma ou mais posições compatíveis
-      x-buddyup-implementation: partial
+      x-buddyup-implementation: implemented
       description: >-
-        O backend atual cria candidaturas pendentes para recrutamento recorrente.
+        Cria uma candidatura pendente para uma vaga pontual ou um recrutamento recorrente.
         Pelo menos uma posição informada precisa estar livre e compatível.
-        Cada candidato pode ter uma candidatura pendente ou aceita por anúncio.
-        A candidatura pontual e a conversa privada seguem nas entregas de seus fluxos.
+        Cada candidato pode ter uma candidatura pendente, aceita ou aguardando reconfirmação por anúncio.
       security:
         - webSession: []
           csrfToken: []
@@ -1436,8 +1435,8 @@ paths:
       tags: [Matchmaking]
       operationId: getInteraction
       summary: Consultar estado e prazo de candidatura ou convite
-      x-buddyup-implementation: partial
-      description: Os participantes podem consultar convites pontuais e recorrentes e candidaturas de recrutamento recorrente.
+      x-buddyup-implementation: implemented
+      description: Os participantes podem consultar convites e candidaturas dos fluxos pontual e recorrente.
       security:
         - webSession: []
         - nativeSession: []
@@ -1503,17 +1502,18 @@ paths:
       tags: [Matchmaking]
       operationId: acceptInteraction
       summary: Aceitar uma candidatura ou um convite
-      x-buddyup-implementation: partial
+      x-buddyup-implementation: implemented
       description: >-
         Requer sessão e autorização. Revalida prazo, posição, perfil e catálogo na
         transação. Se a pessoa candidata ficou comprovadamente incompatível, encerra
         a candidatura com closeReason REQUIREMENTS_CHANGED e responde 422.
         Informação não verificável permite continuar com aviso.
         Um aceite de SPOT_INVITATION encerra a disponibilidade pontual e os
-        demais convites pontuais pendentes. No aceite de RECURRING_APPLICATION,
+        demais convites pontuais pendentes. No aceite de uma candidatura,
         o autor ocupa a primeira posição livre e compatível dentre as escolhidas
         pela pessoa candidata, seguindo a ordem do anúncio. Candidaturas com
-        outra posição livre e compatível permanecem pendentes.
+        outra posição livre e compatível permanecem pendentes. O aceite concorrente
+        que perde a vaga recebe SLOT_UNAVAILABLE com o estado atual da publicação.
         Um aceite de RECURRING_INVITATION ocupa a posição vinculada e encerra
         a busca recorrente e os outros convites recorrentes pendentes desse jogo.
       security:
@@ -1583,8 +1583,8 @@ paths:
       tags: [Matchmaking]
       operationId: declineInteraction
       summary: Recusar candidatura ou convite pendente
-      x-buddyup-implementation: partial
-      description: O destinatário pode recusar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
+      x-buddyup-implementation: implemented
+      description: O destinatário pode recusar convites e candidaturas dos dois fluxos enquanto pendentes.
       security:
         - webSession: []
           csrfToken: []
@@ -1608,8 +1608,8 @@ paths:
       tags: [Matchmaking]
       operationId: cancelInteraction
       summary: Cancelar candidatura ou convite pendente enviado por si
-      x-buddyup-implementation: partial
-      description: O remetente pode cancelar convites dos dois fluxos e candidaturas de recrutamento recorrente enquanto pendentes.
+      x-buddyup-implementation: implemented
+      description: O remetente pode cancelar convites e candidaturas dos dois fluxos enquanto pendentes.
       security:
         - webSession: []
           csrfToken: []
@@ -1633,12 +1633,14 @@ paths:
       tags: [Matchmaking]
       operationId: leaveAcceptedInteraction
       summary: Desistir de uma posição após o aceite
-      x-buddyup-implementation: planned
+      x-buddyup-implementation: partial
       description: >-
+        A pessoa aceita pode sair de uma candidatura ou convite pontual.
+        Um convite direto tem publication nulo.
         Se a publicação pontual estiver OPEN, devolve a posição sem alterar o prazo.
         Se estiver FULL e a saída ocorrer até 30 minutos após o aceite,
-        reabre com novo prazo de 20 minutos e exige reconfirmação dos candidatos elegíveis.
-        Após esse limite, a saída não reabre automaticamente a publicação.
+        pode reabrir com prazo de 20 minutos e exigir reconfirmação dos candidatos elegíveis.
+        Fora dessa janela, ou se o autor já tem outra vaga aberta no jogo, a publicação lotada fica EXPIRED.
       security:
         - webSession: []
           csrfToken: []
@@ -1713,15 +1715,17 @@ paths:
                         - id: 55555555-5555-4555-8555-555555555555
                           roleId: 33333333-3333-4333-8333-333333333333
                           quantity: 1
-                          open: 1
+                          open: 0
                           requirements: {}
                       revision: 3
                       createdAt: '2026-11-29T20:00:00Z'
                       expiresAt: '2026-11-29T20:20:00Z'
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/interactions/{interactionId}/reconfirm:
     parameters:
       - $ref: '#/components/parameters/InteractionId'
@@ -1729,8 +1733,10 @@ paths:
       tags: [Matchmaking]
       operationId: reconfirmApplication
       summary: Reconfirmar candidatura elegível após reabertura pontual
-      x-buddyup-implementation: planned
-      description: Só RECONFIRMATION_REQUIRED volta a PENDING após nova verificação de elegibilidade.
+      x-buddyup-implementation: implemented
+      description: >-
+        A pessoa candidata pode voltar de RECONFIRMATION_REQUIRED a PENDING antes do prazo da reabertura.
+        O comando revalida a elegibilidade e a posição livre.
       security:
         - webSession: []
           csrfToken: []
@@ -1741,22 +1747,25 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Interaction' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
         '422': { $ref: '#/components/responses/MatchmakingIncompatible' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/interactions/{interactionId}/remove:
     parameters:
       - $ref: '#/components/parameters/InteractionId'
     post:
       tags: [Matchmaking]
       operationId: removeAcceptedParticipant
-      summary: Remover participante aceito de uma publicação própria
-      x-buddyup-implementation: planned
+      summary: Remover participante aceito de uma publicação ou convite próprio
+      x-buddyup-implementation: partial
       description: >-
-        Libera a posição e avisa o participante. Se a publicação pontual estava FULL
-        e a remoção ocorre até 30 minutos após o aceite, reabre por 20 minutos.
+        O autor encerra uma participação pontual aceita, registra um aviso ao participante
+        e libera a posição quando há publicação vinculada. A publicação segue a mesma
+        regra de reabertura da saída voluntária.
       security:
         - webSession: []
           csrfToken: []
@@ -1767,10 +1776,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DepartureOutcome' }
+        '400': { $ref: '#/components/responses/MatchmakingValidationFailed' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/MatchmakingForbidden' }
         '404': { $ref: '#/components/responses/MatchmakingNotFound' }
         '409': { $ref: '#/components/responses/MatchmakingStateConflict' }
+        '500': { $ref: '#/components/responses/MatchmakingUnexpected' }
   /v1/friendships:
     post:
       tags: [Social]
