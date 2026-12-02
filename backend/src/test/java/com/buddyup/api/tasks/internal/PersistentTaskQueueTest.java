@@ -8,6 +8,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,7 @@ import com.buddyup.api.testing.TestClock;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 @Testcontainers
 @SpringBootTest(properties = {"buddyup.tasks.poll-ms=3600000", "buddyup.tasks.retry-base-seconds=1"})
@@ -119,6 +122,37 @@ class PersistentTaskQueueTest {
 		assertThat(status(taskId)).isEqualTo("COMPLETED");
 		assertThat(effectCount(taskId)).isEqualTo(1);
 		assertThat(attemptCount(taskId)).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("[sample] Should Measure The Oldest Eligible Task - When The Queue Contains Other States")
+	void shouldMeasureOldestEligibleTaskWhenTheQueueContainsOtherStates() {
+		var now = OffsetDateTime.now(clock);
+		queue.enqueueAt(TASK_TYPE, "future", json.createObjectNode(), null, now.plusMinutes(1), now.plusHours(1));
+		queue.enqueue(TASK_TYPE, "expired", json.createObjectNode(), null, now.plusSeconds(5));
+		UUID leased = enqueue("leased");
+		clock.setInstant(START.plusSeconds(10));
+		enqueue("waiting");
+		jdbc.update("""
+				update buddyup.persistent_task set status = 'RUNNING', lease_owner = ?,
+				       lease_until = ?, attempt_count = 1 where id = ?
+				""", UUID.randomUUID(), now.plusSeconds(40), leased);
+		clock.setInstant(START.plusSeconds(30));
+
+		var meters = new SimpleMeterRegistry();
+		var metrics = new TaskQueueMetrics(repository, clock, meters);
+		metrics.sample();
+		assertThat(meters.get("buddyup.tasks.queue.lag").timeGauge().value(SECONDS)).isEqualTo(20);
+		assertThat(meters.get("buddyup.tasks.queue.sample.age").timeGauge().value(SECONDS)).isZero();
+
+		clock.setInstant(START.plusSeconds(45));
+		assertThat(meters.get("buddyup.tasks.queue.sample.age").timeGauge().value(SECONDS)).isEqualTo(15);
+		metrics.sample();
+		assertThat(meters.get("buddyup.tasks.queue.lag").timeGauge().value(SECONDS)).isEqualTo(45);
+
+		jdbc.update("delete from buddyup.persistent_task where deduplication_key <> 'future'");
+		metrics.sample();
+		assertThat(meters.get("buddyup.tasks.queue.lag").timeGauge().value(SECONDS)).isZero();
 	}
 
 	@Test

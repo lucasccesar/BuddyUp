@@ -1,0 +1,252 @@
+{
+  "uid": "buddyup-observability",
+  "title": "BuddyUp · Observabilidade do backend",
+  "tags": [
+    "buddyup",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Latência p95 da API",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, uri, method) (rate(http_server_requests_seconds_bucket{job=\"buddyup-api\",uri=~\"/v1/.*\",uri!=\"/v1/chats/{interactionId}/events\"}[5m])))",
+          "legendFormat": "{{method}} {{uri}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Latência p95 de abertura do chat",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(buddyup_chat_stream_open_seconds_bucket{job=\"buddyup-api\"}[5m])))",
+          "legendFormat": "Abertura SSE"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Conexões de chat abertas",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "buddyup_chat_streams_active{job=\"buddyup-api\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Pool de conexões PostgreSQL",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{job=\"buddyup-api\"}",
+          "legendFormat": "{{instance}} {{pool}} em uso"
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_max{job=\"buddyup-api\"}",
+          "legendFormat": "{{instance}} {{pool}} limite"
+        },
+        {
+          "refId": "C",
+          "expr": "hikaricp_connections_pending{job=\"buddyup-api\"}",
+          "legendFormat": "{{instance}} {{pool}} aguardando"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Respostas HTTP 5xx por segundo",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (uri, status) (rate(http_server_requests_seconds_count{job=\"buddyup-api\",status=~\"5..\"}[5m]))",
+          "legendFormat": "{{status}} {{uri}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Atraso da tarefa elegível mais antiga",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(buddyup_tasks_queue_lag_seconds{job=\"buddyup-api\"} and on (job, instance) (buddyup_tasks_queue_sample_age_seconds{job=\"buddyup-api\"} <= 60) and on (job, instance) (up{job=\"buddyup-api\"} == 1))",
+          "legendFormat": "Fila"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Idade da amostra da fila",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "buddyup_tasks_queue_sample_age_seconds{job=\"buddyup-api\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Tentativas de tarefa com erro por segundo",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "buddyup-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(buddyup_tasks_attempt_failures_total{job=\"buddyup-api\"}[5m]))",
+          "legendFormat": "Falhas"
+        }
+      ]
+    }
+  ]
+}

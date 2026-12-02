@@ -34,6 +34,8 @@ O perfil `local` usa o banco `buddyup` em `127.0.0.1:15432`, com as credenciais 
 
 Para parar o backend, pressione Ctrl+C. Para parar o PostgreSQL, execute `docker compose stop postgres` na raiz. Os dados locais ficam no volume do Compose.
 
+Para coletar métricas e logs estruturados em desenvolvimento, consulte o [guia de observabilidade](docs/observabilidade.md).
+
 ## Site
 
 ```powershell

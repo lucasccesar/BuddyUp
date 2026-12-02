@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -186,6 +188,9 @@ class RealtimeAcrossInstancesTest {
 		var interaction = encounter.interaction().id();
 		String chat = "/v1/chats/" + interaction;
 		var viewer = encounter.applicant().headers();
+		var meters = second.getBean(MeterRegistry.class);
+		var opening = meters.get("buddyup.chat.stream.open").timer();
+		long previousOpenings = opening.count();
 		assertProblem(http.send(chatEvents(second, chat, Map.of(), null), HttpResponse.BodyHandlers.ofString()),
 				401, "SESSION_REQUIRED");
 		assertProblem(http.send(chatEvents(second, chat, player().headers(), null), HttpResponse.BodyHandlers.ofString()),
@@ -199,6 +204,8 @@ class RealtimeAcrossInstancesTest {
 				HttpResponse.BodyHandlers.ofString()), 409, "REPLAY_REQUIRED");
 		try (var open = subscribe(chatEvents(second, chat, viewer, null))) {
 			assertChatFrame(open.read(), "ready", interaction, 1);
+			assertThat(opening.count()).isEqualTo(previousOpenings + 1);
+			assertThat(meters.get("buddyup.chat.streams.active").gauge().value()).isGreaterThanOrEqualTo(1);
 			assertThat(send(first, "DELETE", "/v1/auth/session", viewer, null).statusCode()).isEqualTo(204);
 			assertThat(open.read()).isNull();
 		}
