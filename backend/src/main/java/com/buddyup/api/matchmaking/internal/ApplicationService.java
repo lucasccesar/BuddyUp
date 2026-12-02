@@ -22,6 +22,8 @@ import com.buddyup.api.accounts.MatchmakingProfiles.GamePreferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 import com.buddyup.api.matchmaking.ConnectionAccepted;
+import com.buddyup.api.matchmaking.ConnectionAccepted.Area;
+import com.buddyup.api.matchmaking.ConnectionAccepted.FilledVacancy;
 import com.buddyup.api.social.PlayerBlocks;
 
 @Service
@@ -111,8 +113,9 @@ class ApplicationService {
 		requireUnblocked(actor, app.applicantId());
 		var eligible = eligiblePosition(current, app, positions, now);
 		applications.accept(app, eligible.position().id(), now);
-		occupyPosition(current, positions, eligible.position(), eligible.mode(), now);
-		events.publishEvent(new ConnectionAccepted(id, now));
+		var vacancy = occupyPosition(current, positions, eligible.position(), eligible.mode(), now);
+		events.publishEvent(new ConnectionAccepted(id, now, Area.valueOf(current.kind().name()), app.applicantId(),
+				current.ownerId(), vacancy));
 		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED,
 				rules.warnings(eligible.mode(), eligible.position(), eligible.profile()));
 	}
@@ -153,10 +156,11 @@ class ApplicationService {
 		return new EligiblePosition(position, mode, profile);
 	}
 
-	void occupyPosition(PublicationRow publication, List<PublicationPositionRow> positions, PublicationPositionRow position,
+	FilledVacancy occupyPosition(PublicationRow publication, List<PublicationPositionRow> positions, PublicationPositionRow position,
 			Mode mode, OffsetDateTime now) {
 		publications.occupyPosition(publication, position.id(), now);
 		if (position.open() == 1) closeApplicationsWithoutAlternatives(publication, positions, position.id(), mode, now);
+		return new FilledVacancy(position.id(), position.occupied() + 1);
 	}
 
 	private void closeApplicationsWithoutAlternatives(PublicationRow publication, List<PublicationPositionRow> positions,

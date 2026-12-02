@@ -22,6 +22,8 @@ import com.buddyup.api.catalog.CatalogProfileReferences;
 import com.buddyup.api.catalog.MatchmakingCatalog;
 import com.buddyup.api.catalog.MatchmakingCatalog.Mode;
 import com.buddyup.api.matchmaking.ConnectionAccepted;
+import com.buddyup.api.matchmaking.ConnectionAccepted.Area;
+import com.buddyup.api.matchmaking.ConnectionAccepted.FilledVacancy;
 import com.buddyup.api.matchmaking.InvitationDelivery;
 import com.buddyup.api.matchmaking.InvitationNoticeRequested;
 
@@ -129,8 +131,9 @@ class InvitationService implements InvitationDelivery {
 		}
 		var eligible = checkEligibility(invite.gameId(), actor, publication, invite.positionId(), now);
 		var warnings = List.<String>of();
+		FilledVacancy vacancy = null;
 		if (publication != null) {
-			applications.occupyPosition(publication, eligible.positions(), eligible.position(), eligible.mode(), now);
+			vacancy = applications.occupyPosition(publication, eligible.positions(), eligible.position(), eligible.mode(), now);
 		}
 		if (invite.kind() == InvitationKind.RECURRING) {
 			availabilities.closeRecruitmentOnAcceptance(invite.availabilityId(), now);
@@ -140,7 +143,8 @@ class InvitationService implements InvitationDelivery {
 		}
 		invitations.transition(invite, InteractionStatus.ACCEPTED, null, now);
 		invitations.closeForOtherAcceptance(invite, now);
-		events.publishEvent(new ConnectionAccepted(id, now));
+		events.publishEvent(new ConnectionAccepted(id, now, Area.valueOf(invite.kind().availabilityKind.name()),
+				invite.inviterId(), invite.recipientId(), vacancy));
 		return new AcceptedInteraction(id, InteractionStatus.ACCEPTED, warnings);
 	}
 
