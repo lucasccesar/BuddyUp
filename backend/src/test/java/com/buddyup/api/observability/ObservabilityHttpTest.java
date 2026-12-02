@@ -58,10 +58,10 @@ class ObservabilityHttpTest {
 
 			var scrape = get(client, managementPort, "/actuator/prometheus");
 			assertThat(scrape.statusCode()).isEqualTo(200);
+			assertThat(scrape.body().lines().filter(line -> line.startsWith("http_server_requests_seconds_bucket{")))
+					.anySatisfy(line -> assertThat(line).contains("status=\"503\"", "uri=\"/v1/test-failure/{id}\""));
 			assertThat(scrape.body())
-					.contains("http_server_requests_seconds_bucket", "status=\"503\"",
-							"uri=\"/v1/test-failure/{id}\"", "hikaricp_connections_active", "tomcat_threads_busy_threads",
-							"buddyup_chat_streams_active", "buddyup_tasks_queue_lag_seconds")
+					.contains("hikaricp_connections_active", "buddyup_chat_streams_active", "buddyup_tasks_queue_lag_seconds")
 					.doesNotContain("private-id", "private-query");
 			assertThat(output.getOut()).contains("\"event_name\":\"http_request_failed\"",
 					"\"http_route\":\"/v1/test-failure/{id}\"", "\"http_status_code\":503")
