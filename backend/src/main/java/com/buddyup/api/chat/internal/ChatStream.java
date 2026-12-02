@@ -5,11 +5,15 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
 
 import org.slf4j.Logger;
@@ -27,15 +31,23 @@ class ChatStream {
 	private final ChatService chats;
 	private final Semaphore capacity;
 	private final long pollMillis;
+	private final Timer openingTime;
 
-	ChatStream(ChatService chats, @Value("${buddyup.chat.max-streams:128}") int maxStreams,
+	ChatStream(ChatService chats, MeterRegistry meters, @Value("${buddyup.chat.max-streams:128}") int maxStreams,
 			@Value("${buddyup.chat.poll-ms:1000}") long pollMillis) {
 		this.chats = chats;
 		this.capacity = new Semaphore(maxStreams);
 		this.pollMillis = pollMillis;
+		Gauge.builder("buddyup.chat.streams.active", capacity, semaphore -> maxStreams - semaphore.availablePermits())
+				.description("Chat event streams occupying a connection slot on this instance")
+				.register(meters);
+		this.openingTime = Timer.builder("buddyup.chat.stream.open")
+				.description("Server time to accept a chat event stream")
+				.register(meters);
 	}
 
 	SseEmitter open(Supplier<UUID> account, UUID interaction, String lastEventId) {
+		long startedAt = System.nanoTime();
 		UUID actor = account.get();
 		Long after = parseCursor(interaction, lastEventId);
 		var snapshot = chats.events(actor, interaction, after);
@@ -51,7 +63,13 @@ class ChatStream {
 			emitter.complete();
 		});
 		emitter.onError(error -> finished.set(true));
-		workers.execute(() -> stream(account, interaction, snapshot.state(), start, emitter, finished));
+		try {
+			workers.execute(() -> stream(account, interaction, snapshot.state(), start, emitter, finished));
+		} catch (RejectedExecutionException unavailable) {
+			capacity.release();
+			throw unavailable;
+		}
+		openingTime.record(System.nanoTime() - startedAt, TimeUnit.NANOSECONDS);
 		return emitter;
 	}
 

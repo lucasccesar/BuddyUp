@@ -53,6 +53,16 @@ class TaskQueueRepository {
 				now, batchSize, leaseOwner, leaseUntil);
 	}
 
+	OffsetDateTime oldestAvailableTask(OffsetDateTime now) {
+		return jdbc.query("""
+				select available_at from buddyup.persistent_task
+				where status in ('PENDING', 'RUNNING') and available_at <= ? and expires_at > ?
+				  and attempt_count < max_attempts and (status = 'PENDING' or lease_until <= ?)
+				order by available_at, created_at, id
+				limit 1
+				""", rows -> rows.next() ? rows.getObject("available_at", OffsetDateTime.class) : null, now, now, now);
+	}
+
 	void expireAndDeadLetter(OffsetDateTime now) {
 		jdbc.update("""
 				update buddyup.persistent_task set status = 'EXPIRED', lease_owner = null, lease_until = null

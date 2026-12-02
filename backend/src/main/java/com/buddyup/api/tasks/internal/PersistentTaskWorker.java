@@ -9,6 +9,9 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,9 +32,11 @@ class PersistentTaskWorker {
 	private final int batchSize;
 	private final Duration leaseDuration;
 	private final Duration retryBase;
+	private final Counter failures;
 	private final UUID leaseOwner = UUID.randomUUID();
 
 	PersistentTaskWorker(TaskQueueRepository repository, ObjectMapper json, Clock clock, List<TaskHandler> handlers,
+			MeterRegistry meters,
 			@Value("${buddyup.tasks.batch-size:16}") int batchSize,
 			@Value("${buddyup.tasks.lease-seconds:60}") long leaseSeconds,
 			@Value("${buddyup.tasks.retry-base-seconds:5}") long retryBaseSeconds) {
@@ -46,6 +51,9 @@ class PersistentTaskWorker {
 		this.batchSize = batchSize;
 		this.leaseDuration = Duration.ofSeconds(leaseSeconds);
 		this.retryBase = Duration.ofSeconds(retryBaseSeconds);
+		this.failures = Counter.builder("buddyup.tasks.attempt.failures")
+				.description("Persistent task attempts that threw an error")
+				.register(meters);
 	}
 
 	@Scheduled(fixedDelayString = "${buddyup.tasks.poll-ms:1000}")
@@ -67,11 +75,15 @@ class PersistentTaskWorker {
 			handlers.get(task.type()).handle(task.id(), json.readTree(task.payload()));
 			repository.complete(task.id(), leaseOwner, OffsetDateTime.now(clock));
 		} catch (Exception failure) {
+			failures.increment();
 			OffsetDateTime now = OffsetDateTime.now(clock);
 			long delay = retryBase.multipliedBy(1L << Math.min(task.attemptCount() - 1, 10)).toSeconds();
+			LOG.atWarn()
+					.addKeyValue("event_name", "persistent_task_failed")
+					.addKeyValue("task_type", task.type())
+					.addKeyValue("task_attempt", task.attemptCount())
+					.log("Persistent task failed");
 			repository.fail(task, leaseOwner, now.plusSeconds(delay), now);
-			LOG.warn("Persistent task failed. type={} taskId={} attempt={}", task.type(), task.id(),
-					task.attemptCount());
 		}
 	}
 }

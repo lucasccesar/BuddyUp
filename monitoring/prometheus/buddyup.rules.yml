@@ -1,0 +1,46 @@
+groups:
+  - name: buddyup-backend
+    rules:
+      - alert: BuddyUpScrapeDown
+        expr: up{job="buddyup-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: O Prometheus não consegue coletar métricas da instância
+
+      - alert: BuddyUpHttpErrors
+        expr: |
+          sum by (job, instance) (
+            increase(http_server_requests_seconds_count{job="buddyup-api",status=~"5.."}[5m])
+          ) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: A instância acumulou pelo menos cinco respostas HTTP 5xx em cinco minutos
+
+      - alert: BuddyUpTaskQueueDelayed
+        expr: |
+          max by (job) (
+            buddyup_tasks_queue_lag_seconds{job="buddyup-api"}
+            and on (job, instance) (buddyup_tasks_queue_sample_age_seconds{job="buddyup-api"} <= 60)
+            and on (job, instance) (up{job="buddyup-api"} == 1)
+          ) > 60
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Há tarefa elegível aguardando há mais de um minuto
+
+      - alert: BuddyUpQueueSampleStale
+        expr: |
+          (up{job="buddyup-api"} == 1) and on (job, instance) (
+            (buddyup_tasks_queue_sample_age_seconds{job="buddyup-api"} > 60)
+            or (up{job="buddyup-api"} unless on (job, instance) buddyup_tasks_queue_sample_age_seconds{job="buddyup-api"})
+          )
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: A instância está acessível, mas não tem amostra recente da fila

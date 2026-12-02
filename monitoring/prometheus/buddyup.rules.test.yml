@@ -1,0 +1,66 @@
+rule_files:
+  - buddyup.rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: API baseline, incident and recovery
+    interval: 1m
+    input_series:
+      - series: 'up{job="buddyup-api",instance="scrape:9091"}'
+        values: '1 0 0 0 1 1 1 1'
+      - series: 'buddyup_tasks_queue_sample_age_seconds{job="buddyup-api",instance="scrape:9091"}'
+        values: '10 stale _ _ 10 10 10 10'
+      - series: 'up{job="buddyup-api",instance="api:9091"}'
+        values: '1+0x7'
+      - series: 'http_server_requests_seconds_count{job="buddyup-api",instance="api:9091",status="503",uri="/v1/catalog/games"}'
+        values: '0 10 10 10 10 10 10 10'
+      - series: 'http_server_requests_seconds_count{job="buddyup-api",instance="api:9091",status="400",uri="/v1/catalog/games"}'
+        values: '0+100x7'
+      - series: 'buddyup_tasks_queue_lag_seconds{job="buddyup-api",instance="api:9091"}'
+        values: '0 90 90 90 0 0 0 0'
+      - series: 'buddyup_tasks_queue_sample_age_seconds{job="buddyup-api",instance="api:9091"}'
+        values: '10+0x7'
+    promql_expr_test:
+      - expr: 'ALERTS{job="buddyup-api",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{job="buddyup-api",alertstate="firing"}'
+        eval_time: 3m
+        exp_samples:
+          - labels: 'ALERTS{alertname="BuddyUpScrapeDown",alertstate="firing",instance="scrape:9091",job="buddyup-api",severity="critical"}'
+            value: 1
+          - labels: 'ALERTS{alertname="BuddyUpHttpErrors",alertstate="firing",instance="api:9091",job="buddyup-api",severity="warning"}'
+            value: 1
+          - labels: 'ALERTS{alertname="BuddyUpTaskQueueDelayed",alertstate="firing",job="buddyup-api",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{job="buddyup-api",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples: []
+
+  - name: Stale and absent queue samples
+    interval: 1m
+    input_series:
+      - series: 'up{job="buddyup-api",instance="old:9091"}'
+        values: '1+0x4'
+      - series: 'up{job="buddyup-api",instance="missing:9091"}'
+        values: '1+0x4'
+      - series: 'buddyup_tasks_queue_sample_age_seconds{job="buddyup-api",instance="old:9091"}'
+        values: '10 75 90 105 10'
+      - series: 'buddyup_tasks_queue_sample_age_seconds{job="buddyup-api",instance="missing:9091"}'
+        values: '_ _ _ _ 10'
+      - series: 'buddyup_tasks_queue_lag_seconds{job="buddyup-api",instance="old:9091"}'
+        values: '0 120 120 120 0'
+    promql_expr_test:
+      - expr: 'ALERTS{job="buddyup-api",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{job="buddyup-api",alertstate="firing"}'
+        eval_time: 3m
+        exp_samples:
+          - labels: 'ALERTS{alertname="BuddyUpQueueSampleStale",alertstate="firing",instance="old:9091",job="buddyup-api",severity="warning"}'
+            value: 1
+          - labels: 'ALERTS{alertname="BuddyUpQueueSampleStale",alertstate="firing",instance="missing:9091",job="buddyup-api",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{job="buddyup-api",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
