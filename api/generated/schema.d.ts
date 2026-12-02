@@ -1569,6 +1569,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/metrics/encounters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar aceites, primeiros preenchimentos e retorno por período
+         * @description Conta cada interação aceita uma vez e cada vaga na data em que foi preenchida pela primeira vez. O período começa em from, inclui esse dia e termina no início de to, no fuso de São Paulo. As janelas cumulativas contam pessoas que participaram de outro aceite em um dia posterior, até o sétimo ou trigésimo dia após o primeiro aceite da pessoa no período. Se houver filtro de área, ele seleciona os aceites do período. Um aceite posterior pode ocorrer em qualquer área, inclusive depois de to, dentro da janela de retorno. Requer sessão web com cargo Dono.
+         */
+        get: operations["getEncounterMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/moderation/no-show-counts/{playerId}": {
         parameters: {
             query?: never;
@@ -1740,6 +1760,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EncounterMetricTotals: {
+            /** Format: int64 */
+            acceptances: number;
+            /** Format: int64 */
+            firstFilledVacancies: number;
+            /**
+             * Format: int64
+             * @description Pessoas com outro aceite em uma das sete datas posteriores ao primeiro aceite do período.
+             */
+            returningPlayersWithin7Days: number;
+            /**
+             * Format: int64
+             * @description Pessoas com outro aceite em uma das trinta datas posteriores ao primeiro aceite do período.
+             */
+            returningPlayersWithin30Days: number;
+        };
         /** @enum {string} */
         NoShowCaseStatus: "OPEN" | "CONFIRMED" | "DISMISSED";
         NoShowReason: {
@@ -2809,6 +2845,49 @@ export interface components {
         };
         /** @description Falha interna ao processar a solicitação. */
         NotificationUnexpected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Internal Server Error",
+                 *       "status": 500,
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Data, ordem do período ou área inválida. */
+        MetricsInvalidRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Bad Request",
+                 *       "status": 400,
+                 *       "code": "INVALID_REQUEST"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Consulta reservada ao Dono em uma sessão web com perfil ativo. */
+        MetricsForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Falha ao consultar as métricas. */
+        MetricsUnexpected: {
             headers: {
                 [name: string]: unknown;
             };
@@ -6493,6 +6572,35 @@ export interface operations {
             409: components["responses"]["NoShowConflict"];
             415: components["responses"]["ModerationUnsupportedMediaType"];
             500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    getEncounterMetrics: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                area?: "SPOT_GROUP" | "SPOT_PLAYER" | "RECURRING_RECRUITMENT" | "RECURRING_PLAYER";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contagens agregadas para o período, inclusive zero. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncounterMetricTotals"];
+                };
+            };
+            400: components["responses"]["MetricsInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["MetricsForbidden"];
+            500: components["responses"]["MetricsUnexpected"];
         };
     };
     getConfirmedNoShows: {

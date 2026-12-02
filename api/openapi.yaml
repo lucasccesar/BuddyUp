@@ -2998,6 +2998,47 @@ paths:
         '409': { $ref: '#/components/responses/NoShowConflict' }
         '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
         '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/metrics/encounters:
+    get:
+      tags: [Administration]
+      operationId: getEncounterMetrics
+      summary: Consultar aceites, primeiros preenchimentos e retorno por período
+      x-buddyup-implementation: implemented
+      description: >-
+        Conta cada interação aceita uma vez e cada vaga na data em que foi preenchida pela primeira vez.
+        O período começa em from, inclui esse dia e termina no início de to, no fuso de São Paulo.
+        As janelas cumulativas contam pessoas que participaram de outro aceite em um dia posterior,
+        até o sétimo ou trigésimo dia após o primeiro aceite da pessoa no período. Se houver filtro de área,
+        ele seleciona os aceites do período. Um aceite posterior pode ocorrer em qualquer área,
+        inclusive depois de to, dentro da janela de retorno. Requer sessão web com cargo Dono.
+      security:
+        - webSession: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: area
+          in: query
+          schema:
+            type: string
+            enum: [SPOT_GROUP, SPOT_PLAYER, RECURRING_RECRUITMENT, RECURRING_PLAYER]
+      responses:
+        '200':
+          description: Contagens agregadas para o período, inclusive zero.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EncounterMetricTotals' }
+        '400': { $ref: '#/components/responses/MetricsInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/MetricsForbidden' }
+        '500': { $ref: '#/components/responses/MetricsUnexpected' }
   /v1/admin/moderation/no-show-counts/{playerId}:
     parameters:
       - name: playerId
@@ -3328,6 +3369,28 @@ components:
               value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
     NotificationUnexpected:
       description: Falha interna ao processar a solicitação.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
+    MetricsInvalidRequest:
+      description: Data, ordem do período ou área inválida.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          example: { type: 'about:blank', title: Bad Request, status: 400, code: INVALID_REQUEST }
+    MetricsForbidden:
+      description: Consulta reservada ao Dono em uma sessão web com perfil ativo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            ROLE_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ROLE_FORBIDDEN }
+            PROFILE_REQUIRED:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: PROFILE_REQUIRED }
+    MetricsUnexpected:
+      description: Falha ao consultar as métricas.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
@@ -3874,6 +3937,22 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    EncounterMetricTotals:
+      type: object
+      required: [acceptances, firstFilledVacancies, returningPlayersWithin7Days, returningPlayersWithin30Days]
+      properties:
+        acceptances: { type: integer, format: int64, minimum: 0 }
+        firstFilledVacancies: { type: integer, format: int64, minimum: 0 }
+        returningPlayersWithin7Days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Pessoas com outro aceite em uma das sete datas posteriores ao primeiro aceite do período.
+        returningPlayersWithin30Days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Pessoas com outro aceite em uma das trinta datas posteriores ao primeiro aceite do período.
     NoShowCaseStatus:
       type: string
       enum: [OPEN, CONFIRMED, DISMISSED]
