@@ -48,6 +48,21 @@ class ChatRepository {
 				""".formatted(MESSAGE_COLUMNS), this::message, interaction, id).stream().findFirst().orElse(null);
 	}
 
+	long readThrough(UUID interaction, UUID reader) {
+		return jdbc.queryForList("""
+				select read_through from buddyup.chat_read_position where interaction_id = ? and reader_id = ?
+				""", Long.class, interaction, reader).stream().findFirst().orElse(0L);
+	}
+
+	boolean advanceReadPosition(UUID interaction, UUID reader, long position) {
+		return jdbc.update("""
+				insert into buddyup.chat_read_position as stored (interaction_id, reader_id, read_through)
+				values (?, ?, ?)
+				on conflict (interaction_id, reader_id) do update set read_through = excluded.read_through
+				where stored.read_through < excluded.read_through
+				""", interaction, reader, position) == 1;
+	}
+
 	void lockConversation(UUID interaction) {
 		jdbc.update("""
 				insert into buddyup.chat_conversation (interaction_id) values (?)

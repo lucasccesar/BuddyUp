@@ -16,6 +16,8 @@ Na primeira inscrição, o evento `ready` informa o cursor atual. O cliente pode
 
 Se o histórico já tiver removido eventos que o cliente perdeu, o servidor responde `409 REPLAY_REQUIRED` na abertura. Se detectar uma lacuna após abrir o fluxo, envia `reset` e o encerra. O cliente consulta o estado atual por REST e abre outra inscrição sem o cursor anterior. A janela de recuperação do transporte é independente da retenção e das permissões de leitura das mensagens.
 
+No chat, `resource.changed` indica alteração de mensagem ou avanço da confirmação de leitura. Consulte também `GET /v1/chats/{interactionId}/read-status` ao abrir a conversa, recuperar eventos ou recarregar o estado após perder o cursor. O indicador usa a posição persistida mesmo depois de expirar a janela de recuperação dos eventos.
+
 ## Experimento reproduzível
 
 Execute o comando em `backend/` com Java 21 e Docker ativos.

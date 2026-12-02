@@ -2419,6 +2419,60 @@ paths:
         '403': { $ref: '#/components/responses/ProfileForbidden' }
         '404': { $ref: '#/components/responses/ChatNotFound' }
         '500': { $ref: '#/components/responses/ChatUnexpected' }
+  /v1/chats/{interactionId}/read-status:
+    parameters:
+      - $ref: '#/components/parameters/InteractionId'
+    get:
+      tags: [Chat]
+      operationId: getChatReadStatus
+      summary: Consultar a confirmação de leitura da outra pessoa
+      description: A pessoa participante pode consultar a confirmação enquanto a conversa estiver visível, inclusive no período de leitura após o fechamento.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Posição até a qual a outra pessoa confirmou a leitura.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatReadStatus' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
+    put:
+      tags: [Chat]
+      operationId: markChatRead
+      summary: Confirmar leitura até a última mensagem exibida
+      description: |
+        Envie o ID da última mensagem exibida ao abrir ou atualizar a conversa em primeiro plano. A confirmação vale para toda a sequência até essa mensagem, inclusive. Repetir a confirmação ou enviar uma posição anterior preserva a posição mais recente.
+        A confirmação é aceita enquanto a conversa estiver visível, inclusive no período de leitura após o fechamento. Bloqueio ou conta inativa impede novas confirmações.
+      x-buddyup-implementation: implemented
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkChatRead' }
+      responses:
+        '204':
+          description: Leitura confirmada até pelo menos a mensagem indicada.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '400': { $ref: '#/components/responses/ChatInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/ProfileForbidden' }
+        '404': { $ref: '#/components/responses/ChatNotFound' }
+        '409': { $ref: '#/components/responses/ChatConflict' }
+        '415': { $ref: '#/components/responses/ChatUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ChatUnexpected' }
   /v1/chats/{interactionId}/messages:
     parameters:
       - $ref: '#/components/parameters/InteractionId'
@@ -2570,7 +2624,7 @@ paths:
       summary: Receber atualizações de uma conversa
       description: |
         Fluxo SSE com eventos `ready`, `resource.changed`, `window.changed` e `reset`. Os dados de cada evento contêm apenas `resourceId`.
-        Consulte a conversa e as mensagens por REST. As alterações de mensagens ficam disponíveis para recuperação por uma hora, enquanto houver acesso à conversa.
+        Consulte a conversa, as mensagens e a confirmação de leitura por REST. Alterações de mensagens e avanços na confirmação de leitura ficam disponíveis para recuperação por uma hora, enquanto houver acesso à conversa.
         Se receber `reset` ou `409 REPLAY_REQUIRED`, consulte o estado atual e abra uma inscrição sem cursor.
       x-buddyup-implementation: implemented
       security:
@@ -3512,7 +3566,7 @@ components:
             MESSAGE_NOT_FOUND:
               value: { type: 'about:blank', title: Not Found, status: 404, code: MESSAGE_NOT_FOUND }
     ChatConflict:
-      description: Conversa em modo de leitura, mensagem excluída, identificador usado por outra autoria ou cursor sem histórico recuperável.
+      description: Conversa fechada para mensagens ou confirmações de leitura, mensagem excluída, identificador usado por outra autoria ou cursor sem histórico recuperável.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
@@ -3526,7 +3580,7 @@ components:
             REPLAY_REQUIRED:
               value: { type: 'about:blank', title: Conflict, status: 409, code: REPLAY_REQUIRED }
     ChatUnsupportedMediaType:
-      description: O corpo deve ser JSON com mensagem de texto.
+      description: O corpo da solicitação deve ser JSON.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
@@ -4289,6 +4343,24 @@ components:
         closesAt: { type: string, format: date-time }
         visibleUntil: { type: string, format: date-time }
         writable: { type: boolean }
+    ChatReadStatus:
+      type: object
+      required: [peerReadThrough]
+      properties:
+        peerReadThrough:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Posição da última mensagem confirmada pela outra pessoa. Zero indica ausência de confirmação.
+    MarkChatRead:
+      type: object
+      additionalProperties: false
+      required: [messageId]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          description: ID da última mensagem exibida nesta conversa.
     ChatMessage:
       type: object
       required: [id, authorId, position, revision, text, createdAt, editedAt, deletedAt]

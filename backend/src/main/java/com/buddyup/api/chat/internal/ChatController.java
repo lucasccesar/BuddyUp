@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,6 +41,19 @@ class ChatController {
 	ResponseEntity<ChatView> chat(HttpServletRequest request, @PathVariable UUID interactionId) {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
 				.body(chats.view(accounts.activeAccount(request, false), interactionId));
+	}
+
+	@GetMapping("/read-status")
+	ResponseEntity<ChatReadStatus> readStatus(HttpServletRequest request, @PathVariable UUID interactionId) {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(chats.readStatus(accounts.activeAccount(request, false), interactionId));
+	}
+
+	@PutMapping("/read-status")
+	ResponseEntity<Void> markRead(HttpServletRequest request, @PathVariable UUID interactionId,
+			@Valid @RequestBody MarkChatRead body) {
+		chats.markRead(accounts.activeAccount(request, true), interactionId, body.messageId());
+		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
 	@GetMapping("/messages")

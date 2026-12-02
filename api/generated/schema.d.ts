@@ -1255,6 +1255,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chats/{interactionId}/read-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar a confirmação de leitura da outra pessoa
+         * @description A pessoa participante pode consultar a confirmação enquanto a conversa estiver visível, inclusive no período de leitura após o fechamento.
+         */
+        get: operations["getChatReadStatus"];
+        /**
+         * Confirmar leitura até a última mensagem exibida
+         * @description Envie o ID da última mensagem exibida ao abrir ou atualizar a conversa em primeiro plano. A confirmação vale para toda a sequência até essa mensagem, inclusive. Repetir a confirmação ou enviar uma posição anterior preserva a posição mais recente.
+         *     A confirmação é aceita enquanto a conversa estiver visível, inclusive no período de leitura após o fechamento. Bloqueio ou conta inativa impede novas confirmações.
+         */
+        put: operations["markChatRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/chats/{interactionId}/messages": {
         parameters: {
             query?: never;
@@ -1315,7 +1342,7 @@ export interface paths {
         /**
          * Receber atualizações de uma conversa
          * @description Fluxo SSE com eventos `ready`, `resource.changed`, `window.changed` e `reset`. Os dados de cada evento contêm apenas `resourceId`.
-         *     Consulte a conversa e as mensagens por REST. As alterações de mensagens ficam disponíveis para recuperação por uma hora, enquanto houver acesso à conversa.
+         *     Consulte a conversa, as mensagens e a confirmação de leitura por REST. Alterações de mensagens e avanços na confirmação de leitura ficam disponíveis para recuperação por uma hora, enquanto houver acesso à conversa.
          *     Se receber `reset` ou `409 REPLAY_REQUIRED`, consulte o estado atual e abra uma inscrição sem cursor.
          */
         get: operations["streamChatEvents"];
@@ -2083,6 +2110,20 @@ export interface components {
             /** Format: date-time */
             visibleUntil: string;
             writable: boolean;
+        };
+        ChatReadStatus: {
+            /**
+             * Format: int64
+             * @description Posição da última mensagem confirmada pela outra pessoa. Zero indica ausência de confirmação.
+             */
+            peerReadThrough: number;
+        };
+        MarkChatRead: {
+            /**
+             * Format: uuid
+             * @description ID da última mensagem exibida nesta conversa.
+             */
+            messageId: string;
         };
         ChatMessage: {
             /** Format: uuid */
@@ -3084,7 +3125,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
-        /** @description Conversa em modo de leitura, mensagem excluída, identificador usado por outra autoria ou cursor sem histórico recuperável. */
+        /** @description Conversa fechada para mensagens ou confirmações de leitura, mensagem excluída, identificador usado por outra autoria ou cursor sem histórico recuperável. */
         ChatConflict: {
             headers: {
                 [name: string]: unknown;
@@ -3093,7 +3134,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
-        /** @description O corpo deve ser JSON com mensagem de texto. */
+        /** @description O corpo da solicitação deve ser JSON. */
         ChatUnsupportedMediaType: {
             headers: {
                 [name: string]: unknown;
@@ -5978,6 +6019,66 @@ export interface operations {
             401: components["responses"]["SessionUnauthorized"];
             403: components["responses"]["ProfileForbidden"];
             404: components["responses"]["ChatNotFound"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    getChatReadStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Posição até a qual a outra pessoa confirmou a leitura. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatReadStatus"];
+                };
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            500: components["responses"]["ChatUnexpected"];
+        };
+    };
+    markChatRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interactionId: components["parameters"]["InteractionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkChatRead"];
+            };
+        };
+        responses: {
+            /** @description Leitura confirmada até pelo menos a mensagem indicada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ChatInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["ProfileForbidden"];
+            404: components["responses"]["ChatNotFound"];
+            409: components["responses"]["ChatConflict"];
+            415: components["responses"]["ChatUnsupportedMediaType"];
             500: components["responses"]["ChatUnexpected"];
         };
     };

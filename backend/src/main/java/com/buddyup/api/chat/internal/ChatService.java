@@ -22,6 +22,8 @@ import com.buddyup.api.matchmaking.ChatInteractionLock;
 
 @Service
 class ChatService implements ChatEvidence, ChatModeration {
+	private enum Mutation { WRITE_MESSAGE, MARK_READ, PRESERVE_EVIDENCE }
+
 	private final ChatRepository chats;
 	private final ActivePlayers accounts;
 	private final ChatInteractionLock interactions;
@@ -56,9 +58,23 @@ class ChatService implements ChatEvidence, ChatModeration {
 		return message(interaction, id);
 	}
 
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	ChatReadStatus readStatus(UUID actor, UUID interaction) {
+		var window = visible(actor, interaction, now());
+		var peer = actor.equals(window.firstPlayer()) ? window.secondPlayer() : window.firstPlayer();
+		return new ChatReadStatus(chats.readThrough(interaction, peer));
+	}
+
+	@Transactional
+	void markRead(UUID actor, UUID interaction, UUID messageId) {
+		var now = prepareMutation(actor, interaction, Mutation.MARK_READ);
+		long position = message(interaction, messageId).position();
+		if (chats.advanceReadPosition(interaction, actor, position)) chats.recordChange(interaction, now);
+	}
+
 	@Transactional
 	ChatMessage send(UUID actor, UUID interaction, SendMessage request) {
-		var now = prepareMutation(actor, interaction, true);
+		var now = prepareMutation(actor, interaction, Mutation.WRITE_MESSAGE);
 		var current = chats.message(interaction, request.id());
 		if (current != null) {
 			if (!actor.equals(current.authorId())) throw ChatFailure.conflict("MESSAGE_ID_CONFLICT");
@@ -70,7 +86,7 @@ class ChatService implements ChatEvidence, ChatModeration {
 
 	@Transactional
 	ChatMessage edit(UUID actor, UUID interaction, UUID id, EditMessage request) {
-		var now = prepareMutation(actor, interaction, true);
+		var now = prepareMutation(actor, interaction, Mutation.WRITE_MESSAGE);
 		var message = ownMessage(actor, interaction, id);
 		if (message.deletedAt() != null) throw ChatFailure.conflict("MESSAGE_DELETED");
 		if (request.text().equals(message.text())) return message;
@@ -80,7 +96,7 @@ class ChatService implements ChatEvidence, ChatModeration {
 
 	@Transactional
 	void delete(UUID actor, UUID interaction, UUID id) {
-		var now = prepareMutation(actor, interaction, true);
+		var now = prepareMutation(actor, interaction, Mutation.WRITE_MESSAGE);
 		if (ownMessage(actor, interaction, id).deletedAt() != null) return;
 		chats.recordChange(interaction, now);
 		chats.delete(interaction, id, now);
@@ -92,7 +108,7 @@ class ChatService implements ChatEvidence, ChatModeration {
 		OffsetDateTime now;
 		ChatMessage message;
 		try {
-			now = prepareMutation(reporter, interaction, false);
+			now = prepareMutation(reporter, interaction, Mutation.PRESERVE_EVIDENCE);
 			message = message(interaction, id);
 		} catch (ChatFailure unavailable) {
 			throw new MessageUnavailable();
@@ -136,7 +152,7 @@ class ChatService implements ChatEvidence, ChatModeration {
 		}
 	}
 
-	private OffsetDateTime prepareMutation(UUID actor, UUID interaction, boolean write) {
+	private OffsetDateTime prepareMutation(UUID actor, UUID interaction, Mutation action) {
 		var reference = visible(actor, interaction, now());
 		var participants = accounts.lockActivePlayers(reference.firstPlayer(), reference.secondPlayer());
 		if (!participants.contains(actor)) throw new ChatFailure(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED");
@@ -144,9 +160,12 @@ class ChatService implements ChatEvidence, ChatModeration {
 		chats.lockConversation(interaction);
 		var now = now();
 		var current = visible(actor, interaction, now);
-		if (write && (!current.writableAt(now) || participants.size() != 2)) {
-			throw ChatFailure.conflict("CHAT_READ_ONLY");
-		}
+		boolean allowed = switch (action) {
+			case WRITE_MESSAGE -> current.writableAt(now) && participants.size() == 2;
+			case MARK_READ -> !current.blocked() && participants.size() == 2;
+			case PRESERVE_EVIDENCE -> true;
+		};
+		if (!allowed) throw ChatFailure.conflict("CHAT_READ_ONLY");
 		return now;
 	}
 

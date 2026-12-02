@@ -22,8 +22,8 @@ class ChatMigrationTest {
 	static final PostgreSQLContainer postgres = PostgresTestContainer.create();
 
 	@Test
-	@DisplayName("[migrate] Should Resolve Chats For Existing Interactions - When Upgrading From Version Eighteen")
-	void shouldResolveChatsForExistingInteractionsWhenUpgradingFromVersionEighteen() {
+	@DisplayName("[migrate] Should Preserve Existing Interactions And Messages - When Upgrading The Chat Schema")
+	void shouldPreserveExistingInteractionsAndMessagesWhenUpgradingTheChatSchema() {
 		var dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(dataSource).defaultSchema("public").target("18").load().migrate();
 		var jdbc = new JdbcTemplate(dataSource);
@@ -60,5 +60,17 @@ class ChatMigrationTest {
 				select closes_at from buddyup.chat_window where id = ? and first_player_id = ? and second_player_id = ?
 				""", OffsetDateTime.class, application, candidate, owner)).isEqualTo(now.plusMinutes(20));
 		assertThat(jdbc.queryForObject("select count(*) from buddyup.chat_message", Integer.class)).isZero();
+		Flyway.configure().dataSource(dataSource).defaultSchema("public").target("25").load().migrate();
+		jdbc.update("insert into buddyup.chat_conversation (interaction_id, last_change) values (?, 1)", application);
+		var message = UUID.randomUUID();
+		jdbc.update("""
+				insert into buddyup.chat_message (interaction_id, id, author_id, position, body, created_at)
+				values (?, ?, ?, 1, 'Existing message', ?)
+				""", application, message, owner, now);
+		assertThat(Flyway.configure().dataSource(dataSource).defaultSchema("public").target("26").load().migrate().migrationsExecuted)
+				.isEqualTo(1);
+		assertThat(jdbc.queryForObject("select body from buddyup.chat_message where id = ?", String.class, message))
+				.isEqualTo("Existing message");
+		assertThat(new ChatRepository(jdbc).readThrough(application, candidate)).isZero();
 	}
 }
