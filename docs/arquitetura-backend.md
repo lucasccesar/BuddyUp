@@ -122,3 +122,5 @@ A fila identifica cada tarefa por tipo de recurso, ID, ciclo e ação. Ao execut
 ### Aceites e preenchimento de vagas
 
 Encontros publica `ConnectionAccepted` com a área e a posição ocupada na transação do aceite. Métricas grava a interação uma vez e identifica a primeira ocupação por ID da posição e número da vaga. A consulta restringe o acesso ao Dono e usa os índices por instante e área da V25. A migração recupera o histórico disponível antes da troca de versão. Na atualização, conclua a troca das instâncias que gravam aceites antes de retomar essas operações, para que todos os novos aceites publiquem os dados necessários. [Métricas de Encontros](metricas-de-encontros.md)
+
+O cálculo de retorno agrupa os dois participantes de cada aceite pela primeira data no período. Os índices de participante e instante localizam o primeiro aceite posterior dentro da janela de 30 dias. O PostgreSQL devolve os totais de aceites, vagas e retorno na mesma consulta.

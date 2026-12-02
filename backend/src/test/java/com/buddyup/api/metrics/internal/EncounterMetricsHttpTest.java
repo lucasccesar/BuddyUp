@@ -152,6 +152,7 @@ class EncounterMetricsHttpTest {
 		assertThat(read(getMetrics(period + "&area=UNKNOWN", adminCookie), 400).path("code").asText())
 				.isEqualTo("INVALID_REQUEST");
 		assertThat(read(getMetrics("?from=2026-12-01", adminCookie), 400).path("code").asText()).isEqualTo("INVALID_REQUEST");
+		assertThat(read(getMetrics(period, adminCookie), 200).path("returningPlayersWithin7Days").asLong()).isZero();
 
 		var posting = publish(1);
 		UUID application = apply(posting, player());
@@ -166,6 +167,50 @@ class EncounterMetricsHttpTest {
 		var following = read(getMetrics("?from=2026-12-02&to=2026-12-03&area=SPOT_PLAYER", adminCookie), 200);
 		assertThat(following.path("acceptances").asLong()).isEqualTo(1);
 		assertThat(following.path("firstFilledVacancies").asLong()).isZero();
+	}
+
+	@Test
+	@DisplayName("[getEncounterMetrics] Should Count Players Once Per Cumulative Window - When They Accept Again On Later Local Dates")
+	void shouldCountPlayersOncePerCumulativeWindowWhenTheyAcceptAgainOnLaterLocalDates() throws Exception {
+		var admin = player("OWNER");
+		var day8Player = player();
+		var day30Player = player();
+		var day31Player = player();
+		var outsideCohort = player();
+		var posting = publish(3);
+		for (var applicant : List.of(day8Player, day30Player, day31Player)) {
+			accept(apply(posting, applicant), owner);
+		}
+
+		String cohort = "?from=2026-12-01&to=2026-12-02&area=SPOT_GROUP";
+		recordDirectAcceptance(owner, outsideCohort, "2026-12-02T02:59:59Z");
+		assertReturns(cohort, webCookie(admin), 0, 0);
+
+		recordDirectAcceptance(outsideCohort, owner, "2026-12-09T02:59:59Z");
+		recordDirectAcceptance(owner, outsideCohort, "2026-12-09T03:00:00Z");
+		recordDirectAcceptance(day8Player, outsideCohort, "2026-12-09T03:00:00Z");
+		recordDirectAcceptance(outsideCohort, day30Player, "2027-01-01T02:59:59Z");
+		recordDirectAcceptance(day31Player, outsideCohort, "2027-01-01T03:00:00Z");
+		String adminCookie = webCookie(admin);
+
+		var totals = assertReturns(cohort, adminCookie, 1, 3);
+		assertThat(totals.path("acceptances").asLong()).isEqualTo(3);
+		assertThat(totals.path("firstFilledVacancies").asLong()).isEqualTo(3);
+		assertReturns("?from=2026-12-08&to=2026-12-09&area=SPOT_PLAYER", adminCookie, 2, 2);
+	}
+
+	private JsonNode assertReturns(String query, String cookie, long within7Days, long within30Days) throws Exception {
+		var totals = read(getMetrics(query, cookie), 200);
+		assertThat(totals.path("returningPlayersWithin7Days").asLong()).isEqualTo(within7Days);
+		assertThat(totals.path("returningPlayersWithin30Days").asLong()).isEqualTo(within30Days);
+		return totals;
+	}
+
+	private void recordDirectAcceptance(Player initiator, Player recipient, String timestamp) {
+		clock.setInstant(Instant.parse(timestamp));
+		var event = new ConnectionAccepted(UUID.randomUUID(), OffsetDateTime.now(clock), Area.SPOT_PLAYER,
+				initiator.id(), recipient.id(), null);
+		transaction.executeWithoutResult(status -> recorder.recordConnectionAccepted(event));
 	}
 
 	private JsonNode publish(int quantity) throws Exception {

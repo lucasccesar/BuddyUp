@@ -3002,12 +3002,15 @@ paths:
     get:
       tags: [Administration]
       operationId: getEncounterMetrics
-      summary: Consultar aceites e primeiros preenchimentos por período
+      summary: Consultar aceites, primeiros preenchimentos e retorno por período
       x-buddyup-implementation: implemented
       description: >-
         Conta cada interação aceita uma vez e cada vaga na data em que foi preenchida pela primeira vez.
         O período começa em from, inclui esse dia e termina no início de to, no fuso de São Paulo.
-        A área representa o fluxo de Encontros que originou o aceite. Requer sessão web com cargo Dono.
+        As janelas cumulativas contam pessoas que participaram de outro aceite em um dia posterior,
+        até o sétimo ou trigésimo dia após o primeiro aceite da pessoa no período. Se houver filtro de área,
+        ele seleciona os aceites do período. Um aceite posterior pode ocorrer em qualquer área,
+        inclusive depois de to, dentro da janela de retorno. Requer sessão web com cargo Dono.
       security:
         - webSession: []
       parameters:
@@ -3936,10 +3939,20 @@ components:
   schemas:
     EncounterMetricTotals:
       type: object
-      required: [acceptances, firstFilledVacancies]
+      required: [acceptances, firstFilledVacancies, returningPlayersWithin7Days, returningPlayersWithin30Days]
       properties:
         acceptances: { type: integer, format: int64, minimum: 0 }
         firstFilledVacancies: { type: integer, format: int64, minimum: 0 }
+        returningPlayersWithin7Days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Pessoas com outro aceite em uma das sete datas posteriores ao primeiro aceite do período.
+        returningPlayersWithin30Days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Pessoas com outro aceite em uma das trinta datas posteriores ao primeiro aceite do período.
     NoShowCaseStatus:
       type: string
       enum: [OPEN, CONFIRMED, DISMISSED]

@@ -1577,8 +1577,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Consultar aceites e primeiros preenchimentos por período
-         * @description Conta cada interação aceita uma vez e cada vaga na data em que foi preenchida pela primeira vez. O período começa em from, inclui esse dia e termina no início de to, no fuso de São Paulo. A área representa o fluxo de Encontros que originou o aceite. Requer sessão web com cargo Dono.
+         * Consultar aceites, primeiros preenchimentos e retorno por período
+         * @description Conta cada interação aceita uma vez e cada vaga na data em que foi preenchida pela primeira vez. O período começa em from, inclui esse dia e termina no início de to, no fuso de São Paulo. As janelas cumulativas contam pessoas que participaram de outro aceite em um dia posterior, até o sétimo ou trigésimo dia após o primeiro aceite da pessoa no período. Se houver filtro de área, ele seleciona os aceites do período. Um aceite posterior pode ocorrer em qualquer área, inclusive depois de to, dentro da janela de retorno. Requer sessão web com cargo Dono.
          */
         get: operations["getEncounterMetrics"];
         put?: never;
@@ -1765,6 +1765,16 @@ export interface components {
             acceptances: number;
             /** Format: int64 */
             firstFilledVacancies: number;
+            /**
+             * Format: int64
+             * @description Pessoas com outro aceite em uma das sete datas posteriores ao primeiro aceite do período.
+             */
+            returningPlayersWithin7Days: number;
+            /**
+             * Format: int64
+             * @description Pessoas com outro aceite em uma das trinta datas posteriores ao primeiro aceite do período.
+             */
+            returningPlayersWithin30Days: number;
         };
         /** @enum {string} */
         NoShowCaseStatus: "OPEN" | "CONFIRMED" | "DISMISSED";

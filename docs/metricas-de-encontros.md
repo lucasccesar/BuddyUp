@@ -12,4 +12,14 @@ A área corresponde ao fluxo do aceite. Candidaturas usam a área da publicaçã
 
 O Dono consulta os totais em uma sessão web por `GET /v1/admin/metrics/encounters`. Informe `from` e `to` como datas ISO e, opcionalmente, `area`. A consulta inclui o dia `from` e termina no início do dia `to`, no fuso de São Paulo. A API devolve apenas totais. [OpenAPI](../api/openapi.yaml)
 
+## Retorno por outro aceite
+
+PD-14 conta o retorno de cada pessoa que participou de um aceite no período consultado. A data do primeiro aceite dessa pessoa no período inicia a contagem. O servidor procura outro aceite da mesma pessoa a partir do dia seguinte, no fuso de São Paulo. As janelas incluem até o sétimo e o trigésimo dia. Cada pessoa contribui com um para cada janela em que retornou.
+
+Se Ana teve o primeiro aceite no dia 1 e confirmou outro encontro no dia 4, aparece em `returningPlayersWithin7Days` e `returningPlayersWithin30Days`. Outro aceite no dia 10 conserva esses totais para o mesmo período. Se o primeiro aceite posterior ocorreu no dia 16, aparece só na janela de 30 dias.
+
+O filtro de área seleciona o primeiro aceite do período. O retorno usa qualquer um dos quatro fluxos e pode ocorrer após a data final da consulta se estiver dentro da janela. Quando um segundo relatório inclui esse aceite como o primeiro da pessoa em outro período, ele inicia a contagem desse novo período. As janelas em andamento mostram os retornos registrados até a consulta.
+
+## Persistência
+
 A V25 importa aceites com instante preservado e reconstrói as ocupações das vagas a partir dos aceites e saídas registrados. Os novos aceites e seus primeiros preenchimentos entram na mesma transação da interação. Em posições com várias vagas de requisitos iguais, o número é a ocupação da posição logo após o aceite. Reocupar uma vaga reutiliza o número já registrado. [Arquitetura do backend](arquitetura-backend.md)

@@ -56,3 +56,8 @@ INSERT INTO buddyup.metric_vacancy_first_fill (position_id, slot_number, interac
 SELECT DISTINCT ON (position_id, slot_number) position_id, slot_number, id
 FROM occupancy WHERE delta = 1
 ORDER BY position_id, slot_number, occurred_at, id;
+
+CREATE INDEX ix_metric_encounter_initiator_accepted_at
+    ON buddyup.metric_encounter_acceptance (initiator_id, accepted_at);
+CREATE INDEX ix_metric_encounter_recipient_accepted_at
+    ON buddyup.metric_encounter_acceptance (recipient_id, accepted_at);

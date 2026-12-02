@@ -28,6 +28,6 @@ class EncounterMetricsService {
 		staff.requirePermission(actor, StaffRole.OWNER);
 		if (!from.isBefore(to) || from.getYear() < 1 || to.getYear() > 9999) throw new InvalidMetricsPeriod();
 		return metrics.totals(from.atStartOfDay(REPORTING_ZONE).toOffsetDateTime(),
-				to.atStartOfDay(REPORTING_ZONE).toOffsetDateTime(), area);
+				to.atStartOfDay(REPORTING_ZONE).toOffsetDateTime(), area, REPORTING_ZONE);
 	}
 }
