@@ -1415,6 +1415,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/no-show-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar relatos de falta próprios
+         * @description Lista casos nos quais a conta autenticada é uma das pessoas participantes. Ordena do mais recente ao mais antigo.
+         */
+        get: operations["listNoShowCases"];
+        put?: never;
+        /**
+         * Relatar falta em um encontro aceito
+         * @description Identifica a pessoa relatada a partir do outro participante da interação. O horário combinado deve estar entre o aceite e o instante do relato. Cada participante pode criar um relato por interação. Uma revisão de mensagem pode ser anexada enquanto a conversa estiver disponível.
+         */
+        post: operations["createNoShowCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/no-show-cases/{caseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar um relato de falta próprio
+         * @description Exibe o relato às duas contas participantes. A pessoa que contestou pode ler a própria contestação. Evidências de chat e anotações internas ficam restritas à equipe.
+         */
+        get: operations["getNoShowCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/no-show-cases/{caseId}/contest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Contestar um relato de falta
+         * @description A pessoa relatada pode contestar uma vez antes de completar sete dias da criação do caso. Pode anexar uma revisão de mensagem disponível na conversa do encontro.
+         */
+        post: operations["contestNoShowCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/no-show-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar a fila de relatos de falta
+         * @description Fila interna ordenada do caso mais antigo ao mais novo. A meta de triagem considera cinco dias de segunda a sexta no fuso de São Paulo. Reinicie sem cursor ao mudar o estado do filtro.
+         */
+        get: operations["listNoShowModerationQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/no-show-cases/{caseId}/evidence-accesses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Consultar evidência de um relato de falta
+         * @description Registra o motivo do acesso. Exibe os relatos, revisões anexadas e registros de triagem e decisão. Integrantes da equipe que participam da interação precisam de outro moderador para revisar o caso.
+         */
+        post: operations["accessNoShowEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/no-show-cases/{caseId}/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar a triagem de um relato de falta
+         * @description Registra uma triagem por caso aberto. O prazo de triagem é uma meta e o caso continua aberto após vencê-lo.
+         */
+        post: operations["triageNoShowCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/no-show-cases/{caseId}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decidir um relato de falta em revisão
+         * @description Exige triagem e uma contestação registrada ou o fim do prazo de contestação. Uma decisão confirmada entra na contagem interna. A ausência de resposta mantém o caso aberto até decisão da moderação.
+         */
+        post: operations["decideNoShowCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/moderation/no-show-counts/{playerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar a contagem interna de faltas confirmadas
+         * @description Conta somente casos confirmados em que a conta informada é a pessoa relatada.
+         */
+        get: operations["getConfirmedNoShows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/notifications": {
         parameters: {
             query?: never;
@@ -1424,7 +1600,7 @@ export interface paths {
         };
         /**
          * Consultar a caixa de avisos da conta
-         * @description Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para obter seu estado atual e o motivo de encerramento. Avisos de novas atividades de um amigo ficam disponíveis enquanto o vínculo que os originou estiver aceito e visível. Para incluí-los, envie Accept com application/vnd.buddyup.notifications+json. Reinicie sem cursor ao alternar.
+         * @description Os avisos ficam disponíveis após o fim de uma interação. Consulte o recurso vinculado para obter seu estado atual e o motivo de encerramento. Avisos de novas atividades de um amigo ficam disponíveis enquanto o vínculo que os originou estiver aceito e visível. Para incluí-los, envie Accept com application/vnd.buddyup.notifications+json. Reinicie sem cursor ao alternar. A representação application/vnd.buddyup.notifications.v2+json inclui também atualizações privadas de casos de moderação.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -1446,7 +1622,7 @@ export interface paths {
         };
         /**
          * Consultar um aviso próprio pelo identificador recebido no push
-         * @description Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
+         * @description Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json. Para atualizações privadas de casos, use application/vnd.buddyup.notifications.v2+json.
          */
         get: operations["getNotification"];
         put?: never;
@@ -1469,7 +1645,7 @@ export interface paths {
         get?: never;
         /**
          * Marcar um aviso próprio como lido
-         * @description Repetir a operação conserva o instante da primeira leitura. Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
+         * @description Repetir a operação conserva o instante da primeira leitura. Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json. Para atualizações privadas de casos, use application/vnd.buddyup.notifications.v2+json.
          */
         put: operations["markNotificationRead"];
         post?: never;
@@ -1488,7 +1664,7 @@ export interface paths {
         };
         /**
          * Consultar preferências por tipo de aviso
-         * @description A caixa recebe os avisos independentemente das preferências. Push começa habilitado e e-mail começa desabilitado. Para incluir o tipo de novas atividades de um amigo, com os dois canais desabilitados inicialmente, envie Accept com application/vnd.buddyup.notifications+json.
+         * @description A caixa recebe os avisos independentemente das preferências. Push começa habilitado e e-mail começa desabilitado. Para incluir o tipo de novas atividades de um amigo, com os dois canais desabilitados inicialmente, envie Accept com application/vnd.buddyup.notifications+json. Para incluir também o tipo de atualizações privadas de casos, com os dois canais inicialmente desabilitados, use application/vnd.buddyup.notifications.v2+json.
          */
         get: operations["listNotificationPreferences"];
         put?: never;
@@ -1504,14 +1680,14 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                kind: components["schemas"]["ActivityNotificationKind"];
+                kind: components["schemas"]["CurrentNotificationKind"];
             };
             cookie?: never;
         };
         get?: never;
         /**
          * Atualizar a preferência de entrega de um tipo de aviso
-         * @description Para atualizar FRIEND_ACTIVITY_OPENED, envie Accept com application/vnd.buddyup.notifications+json. Tipos indisponíveis na representação ou no ambiente retornam 400.
+         * @description Para atualizar FRIEND_ACTIVITY_OPENED, envie Accept com application/vnd.buddyup.notifications+json. Para atualizar MODERATION_CASE_UPDATED, use application/vnd.buddyup.notifications.v2+json. Tipos indisponíveis na representação ou no ambiente retornam 400.
          */
         put: operations["updateNotificationPreference"];
         post?: never;
@@ -1564,6 +1740,129 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        NoShowCaseStatus: "OPEN" | "CONFIRMED" | "DISMISSED";
+        NoShowReason: {
+            reason: string;
+        };
+        NoShowMessage: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: int64 */
+            revision: number;
+        };
+        CreateNoShowCase: {
+            /** Format: uuid */
+            interactionId: string;
+            /** Format: date-time */
+            missedAt: string;
+            reason: string;
+            message?: components["schemas"]["NoShowMessage"];
+        };
+        ContestNoShowCase: {
+            reason: string;
+            message?: components["schemas"]["NoShowMessage"];
+        };
+        DecideNoShowCase: {
+            /** @enum {string} */
+            outcome: "CONFIRMED" | "DISMISSED";
+            reason: string;
+        };
+        NoShowCase: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            interactionId: string;
+            /** Format: uuid */
+            gameId: string;
+            /** Format: uuid */
+            reporterId: string;
+            /** Format: uuid */
+            reportedPlayerId: string;
+            /** Format: date-time */
+            acceptedAt: string;
+            /** Format: date-time */
+            missedAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            contestUntil: string;
+            /** Format: date-time */
+            triageDueAt: string;
+            status: components["schemas"]["NoShowCaseStatus"];
+            /** Format: date-time */
+            contestedAt: string | null;
+            /** Format: date-time */
+            triagedAt: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+        };
+        NoShowCasePage: {
+            items: components["schemas"]["NoShowCase"][];
+            nextCursor: string | null;
+        };
+        NoShowCaseDetail: {
+            details: components["schemas"]["NoShowCase"];
+            reportReason: string;
+            ownContestReason: string | null;
+        };
+        NoShowMessageSnapshot: {
+            /** Format: uuid */
+            authorId: string;
+            text: string;
+            /** Format: date-time */
+            messageCreatedAt: string;
+            /** Format: date-time */
+            capturedAt: string;
+        };
+        NoShowEvidence: {
+            details: components["schemas"]["NoShowCase"];
+            reportReason: string;
+            reportMessage: components["schemas"]["NoShowMessageSnapshot"] | null;
+            contestReason: string | null;
+            contestMessage: components["schemas"]["NoShowMessageSnapshot"] | null;
+            /** Format: uuid */
+            triagedBy: string | null;
+            triageReason: string | null;
+            /** Format: uuid */
+            decidedBy: string | null;
+            decisionReason: string | null;
+        };
+        ConfirmedNoShowCount: {
+            /** Format: uuid */
+            playerId: string;
+            /** Format: int64 */
+            confirmedCount: number;
+        };
+        /** @enum {string} */
+        CurrentNotificationKind: "INVITATION_RECEIVED" | "PARTICIPANT_REMOVED" | "APPLICATION_RECONFIRMATION_REQUIRED" | "PUBLICATION_EXPIRING" | "AVAILABILITY_EXPIRING" | "COMPLIMENT_REMINDER" | "FRIEND_ACTIVITY_OPENED" | "MODERATION_CASE_UPDATED";
+        CurrentNotificationPreference: {
+            kind: components["schemas"]["CurrentNotificationKind"];
+            pushEnabled: boolean;
+            emailEnabled: boolean;
+        };
+        CurrentNotificationItem: components["schemas"]["ActivityNotificationItem"] | components["schemas"]["ModerationCaseNotification"];
+        ModerationCaseNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            kind: "MODERATION_CASE_UPDATED";
+            interactionId: null;
+            publicationId: null;
+            availabilityId: null;
+            /** Format: uuid */
+            noShowCaseId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            actionableUntil: string | null;
+            /** Format: date-time */
+            readAt: string | null;
+        };
+        CurrentNotificationPage: {
+            items: components["schemas"]["CurrentNotificationItem"][];
+            nextCursor: string | null;
+        };
         /** @enum {string} */
         NotificationKind: "INVITATION_RECEIVED" | "PARTICIPANT_REMOVED" | "APPLICATION_RECONFIRMATION_REQUIRED" | "PUBLICATION_EXPIRING" | "AVAILABILITY_EXPIRING" | "COMPLIMENT_REMINDER";
         /** @enum {string} */
@@ -2522,6 +2821,33 @@ export interface components {
                  *       "code": "INTERNAL_ERROR"
                  *     }
                  */
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Sessão, cargo ou participação no caso incompatíveis com a ação. */
+        NoShowForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Caso, interação ou mensagem indisponível para a conta. */
+        NoShowNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ApiProblem"];
+            };
+        };
+        /** @description Estado, prazo, duplicidade ou versão da evidência impedem a operação. */
+        NoShowConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
                 "application/problem+json": components["schemas"]["ApiProblem"];
             };
         };
@@ -5914,6 +6240,288 @@ export interface operations {
             500: components["responses"]["ModerationUnexpected"];
         };
     };
+    listNoShowCases: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCasePage"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    createNoShowCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNoShowCase"];
+            };
+        };
+        responses: {
+            /** @description Relato recebido para revisão. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCase"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            404: components["responses"]["NoShowNotFound"];
+            409: components["responses"]["NoShowConflict"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    getNoShowCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCaseDetail"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            404: components["responses"]["NoShowNotFound"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    contestNoShowCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestNoShowCase"];
+            };
+        };
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCase"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            404: components["responses"]["NoShowNotFound"];
+            409: components["responses"]["NoShowConflict"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    listNoShowModerationQueue: {
+        parameters: {
+            query?: {
+                /** @description Valor opaco retornado pela página anterior, válido para os mesmos filtros e ordenação. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: components["schemas"]["NoShowCaseStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCasePage"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    accessNoShowEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoShowReason"];
+            };
+        };
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowEvidence"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            404: components["responses"]["NoShowNotFound"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    triageNoShowCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoShowReason"];
+            };
+        };
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCase"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            404: components["responses"]["NoShowNotFound"];
+            409: components["responses"]["NoShowConflict"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    decideNoShowCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideNoShowCase"];
+            };
+        };
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoShowCase"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            404: components["responses"]["NoShowNotFound"];
+            409: components["responses"]["NoShowConflict"];
+            415: components["responses"]["ModerationUnsupportedMediaType"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
+    getConfirmedNoShows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resultado da operação. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedNoShowCount"];
+                };
+            };
+            400: components["responses"]["ModerationInvalidRequest"];
+            401: components["responses"]["SessionUnauthorized"];
+            403: components["responses"]["NoShowForbidden"];
+            500: components["responses"]["ModerationUnexpected"];
+        };
+    };
     listNotifications: {
         parameters: {
             query?: {
@@ -5936,6 +6544,7 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationPage"];
                     "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationPage"];
+                    "application/vnd.buddyup.notifications.v2+json": components["schemas"]["CurrentNotificationPage"];
                 };
             };
             400: components["responses"]["NotificationInvalidRequest"];
@@ -5964,6 +6573,7 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Notification"];
                     "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationItem"];
+                    "application/vnd.buddyup.notifications.v2+json": components["schemas"]["CurrentNotificationItem"];
                 };
             };
             400: components["responses"]["NotificationInvalidRequest"];
@@ -6017,6 +6627,7 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationPreference"][];
                     "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationPreference"][];
+                    "application/vnd.buddyup.notifications.v2+json": components["schemas"]["CurrentNotificationPreference"][];
                 };
             };
             401: components["responses"]["SessionUnauthorized"];
@@ -6029,7 +6640,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: components["schemas"]["ActivityNotificationKind"];
+                kind: components["schemas"]["CurrentNotificationKind"];
             };
             cookie?: never;
         };
@@ -6051,6 +6662,7 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationPreference"];
                     "application/vnd.buddyup.notifications+json": components["schemas"]["ActivityNotificationPreference"];
+                    "application/vnd.buddyup.notifications.v2+json": components["schemas"]["CurrentNotificationPreference"];
                 };
             };
             400: components["responses"]["NotificationInvalidRequest"];

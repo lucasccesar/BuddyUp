@@ -7,17 +7,37 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 enum NoticeKind {
 	INVITATION_RECEIVED, PARTICIPANT_REMOVED, APPLICATION_RECONFIRMATION_REQUIRED,
-	PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER, FRIEND_ACTIVITY_OPENED
+	PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER, FRIEND_ACTIVITY_OPENED, MODERATION_CASE_UPDATED
+}
+
+enum NotificationRepresentation { STANDARD, ACTIVITIES, CURRENT }
+
+record NoticeVisibility(boolean friendActivities, boolean moderationCases) {
+	boolean includes(NoticeKind kind) {
+		return switch (kind) {
+			case FRIEND_ACTIVITY_OPENED -> friendActivities;
+			case MODERATION_CASE_UPDATED -> moderationCases;
+			default -> true;
+		};
+	}
 }
 
 record NoticeItem(UUID id, NoticeKind kind, UUID interactionId, UUID publicationId, UUID availabilityId,
-		OffsetDateTime createdAt, OffsetDateTime actionableUntil, OffsetDateTime readAt) {
+		OffsetDateTime createdAt, OffsetDateTime actionableUntil, OffsetDateTime readAt,
+		@JsonInclude(JsonInclude.Include.NON_NULL) UUID noShowCaseId) {
+	NoticeItem(UUID id, NoticeKind kind, UUID interactionId, UUID publicationId, UUID availabilityId,
+			OffsetDateTime createdAt, OffsetDateTime actionableUntil, OffsetDateTime readAt) {
+		this(id, kind, interactionId, publicationId, availabilityId, createdAt, actionableUntil, readAt, null);
+	}
+
 	OffsetDateTime deliveryDeadline() {
 		return actionableUntil == null ? createdAt.plusDays(1) : actionableUntil;
 	}
@@ -29,7 +49,7 @@ record StoredNotice(UUID accountId, NoticeItem item, OffsetDateTime emailSentAt)
 
 record NoticePreference(NoticeKind kind, boolean pushEnabled, boolean emailEnabled) {
 	static NoticePreference defaults(NoticeKind kind) {
-		return new NoticePreference(kind, kind != NoticeKind.FRIEND_ACTIVITY_OPENED, false);
+		return new NoticePreference(kind, kind != NoticeKind.FRIEND_ACTIVITY_OPENED && kind != NoticeKind.MODERATION_CASE_UPDATED, false);
 	}
 }
 

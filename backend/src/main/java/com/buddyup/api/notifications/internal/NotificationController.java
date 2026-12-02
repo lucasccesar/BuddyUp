@@ -27,7 +27,9 @@ import com.buddyup.api.accounts.ActiveAccountSession;
 @RequestMapping("/v1/notifications")
 class NotificationController {
 	private static final String ACTIVITY_JSON = "application/vnd.buddyup.notifications+json";
+	private static final String CURRENT_JSON = "application/vnd.buddyup.notifications.v2+json";
 	private static final MediaType ACTIVITY_MEDIA_TYPE = MediaType.valueOf(ACTIVITY_JSON);
+	private static final MediaType CURRENT_MEDIA_TYPE = MediaType.valueOf(CURRENT_JSON);
 
 	private final ActiveAccountSession accounts;
 	private final NotificationService notifications;
@@ -37,39 +39,37 @@ class NotificationController {
 		this.notifications = notifications;
 	}
 
-	@GetMapping(produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON})
+	@GetMapping(produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON, CURRENT_JSON})
 	ResponseEntity<NoticePage> list(HttpServletRequest request, @RequestParam(required = false) String cursor,
 			@RequestParam(defaultValue = "20") int limit) {
-		boolean includeFriends = acceptsFriendActivities(request);
-		return representation(includeFriends)
-				.body(notifications.list(accounts.activeAccount(request, false), includeFriends, cursor, limit));
+		var representation = requestedRepresentation(request);
+		return response(representation).body(notifications.list(accounts.activeAccount(request, false), representation, cursor, limit));
 	}
 
 	@PutMapping("/inbox/{notificationId}/read")
 	ResponseEntity<Void> markRead(HttpServletRequest request, @PathVariable UUID notificationId) {
-		notifications.markRead(accounts.activeAccount(request, true), notificationId, acceptsFriendActivities(request));
+		notifications.markRead(accounts.activeAccount(request, true), notificationId, requestedRepresentation(request));
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
-	@GetMapping(path = "/inbox/{notificationId}", produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON})
+	@GetMapping(path = "/inbox/{notificationId}", produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON, CURRENT_JSON})
 	ResponseEntity<NoticeItem> get(HttpServletRequest request, @PathVariable UUID notificationId) {
-		boolean includeFriends = acceptsFriendActivities(request);
-		return representation(includeFriends)
-				.body(notifications.get(accounts.activeAccount(request, false), notificationId, includeFriends));
+		var representation = requestedRepresentation(request);
+		return response(representation).body(notifications.get(accounts.activeAccount(request, false), notificationId, representation));
 	}
 
-	@GetMapping(path = "/preferences", produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON})
+	@GetMapping(path = "/preferences", produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON, CURRENT_JSON})
 	ResponseEntity<List<NoticePreference>> preferences(HttpServletRequest request) {
-		boolean includeFriends = acceptsFriendActivities(request);
-		return representation(includeFriends).body(notifications.preferences(accounts.activeAccount(request, false), includeFriends));
+		var representation = requestedRepresentation(request);
+		return response(representation).body(notifications.preferences(accounts.activeAccount(request, false), representation));
 	}
 
-	@PutMapping(path = "/preferences/{kind}", produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON})
+	@PutMapping(path = "/preferences/{kind}", produces = {MediaType.APPLICATION_JSON_VALUE, ACTIVITY_JSON, CURRENT_JSON})
 	ResponseEntity<NoticePreference> updatePreference(HttpServletRequest request, @PathVariable NoticeKind kind,
 			@Valid @RequestBody UpdateNoticePreference body) {
-		boolean includeFriends = acceptsFriendActivities(request);
-		return representation(includeFriends)
-				.body(notifications.updatePreference(accounts.activeAccount(request, true), kind, body, includeFriends));
+		var representation = requestedRepresentation(request);
+		return response(representation)
+				.body(notifications.updatePreference(accounts.activeAccount(request, true), kind, body, representation));
 	}
 
 	@PutMapping("/push-devices")
@@ -84,16 +84,27 @@ class NotificationController {
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
-	private ResponseEntity.BodyBuilder representation(boolean includeFriends) {
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).varyBy(HttpHeaders.ACCEPT)
-				.contentType(includeFriends ? ACTIVITY_MEDIA_TYPE : MediaType.APPLICATION_JSON);
+	private ResponseEntity.BodyBuilder response(NotificationRepresentation representation) {
+		var mediaType = switch (representation) {
+			case STANDARD -> MediaType.APPLICATION_JSON;
+			case ACTIVITIES -> ACTIVITY_MEDIA_TYPE;
+			case CURRENT -> CURRENT_MEDIA_TYPE;
+		};
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).varyBy(HttpHeaders.ACCEPT).contentType(mediaType);
 	}
 
-	private boolean acceptsFriendActivities(HttpServletRequest request) {
+	private NotificationRepresentation requestedRepresentation(HttpServletRequest request) {
 		try {
-			return Collections.list(request.getHeaders(HttpHeaders.ACCEPT)).stream()
+			var types = Collections.list(request.getHeaders(HttpHeaders.ACCEPT)).stream()
 					.flatMap(header -> MediaType.parseMediaTypes(header).stream())
-					.anyMatch(type -> type.equalsTypeAndSubtype(ACTIVITY_MEDIA_TYPE) && type.getQualityValue() > 0);
+					.filter(type -> type.getQualityValue() > 0).toList();
+			if (types.stream().anyMatch(type -> type.equalsTypeAndSubtype(CURRENT_MEDIA_TYPE))) {
+				return NotificationRepresentation.CURRENT;
+			}
+			if (types.stream().anyMatch(type -> type.equalsTypeAndSubtype(ACTIVITY_MEDIA_TYPE))) {
+				return NotificationRepresentation.ACTIVITIES;
+			}
+			return NotificationRepresentation.STANDARD;
 		} catch (InvalidMediaTypeException invalid) {
 			throw NotificationFailure.invalid();
 		}

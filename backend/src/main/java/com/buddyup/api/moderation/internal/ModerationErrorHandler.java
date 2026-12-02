@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = ModerationController.class)
+@RestControllerAdvice(assignableTypes = {ModerationController.class, NoShowController.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 class ModerationErrorHandler {
 	private static final Logger LOGGER = LoggerFactory.getLogger(ModerationErrorHandler.class);

@@ -48,6 +48,9 @@ class ModerationHttpTest {
 	private static final String ORIGIN = "https://buddyup.example.test";
 	private static final String REPORTS = "/v1/reports";
 	private static final String QUEUE = "/v1/admin/moderation/reports";
+	private static final String NO_SHOW_CASES = "/v1/no-show-cases";
+	private static final String NO_SHOW_QUEUE = "/v1/admin/moderation/no-show-cases";
+	private static final String NO_SHOW_NOTICE = "MODERATION_CASE_UPDATED";
 
 	@Container
 	@ServiceConnection
@@ -71,6 +74,9 @@ class ModerationHttpTest {
 		jdbc.update("delete from buddyup.moderation_action");
 		jdbc.update("delete from buddyup.moderation_evidence_access");
 		jdbc.update("delete from buddyup.moderation_report");
+		jdbc.update("delete from buddyup.no_show_evidence_access");
+		jdbc.update("delete from buddyup.activity_notice where no_show_case_id is not null");
+		jdbc.update("delete from buddyup.no_show_case");
 		String source = "moderation-test-" + UUID.randomUUID();
 		UUID rawGame = UUID.randomUUID();
 		UUID rawMode = UUID.randomUUID();
@@ -422,6 +428,151 @@ class ModerationHttpTest {
 	private void assertClosed(String table, UUID id, String reason) {
 		assertThat(jdbc.queryForObject("select status || ':' || close_reason from buddyup." + table + " where id = ?",
 				String.class, id)).isEqualTo("CLOSED:" + reason);
+	}
+
+	@Test
+	@DisplayName("[createNoShowCase] Should Admit One Report With A Private Notice - When An Accepted Encounter Is Reported Twice")
+	void shouldAdmitOneReportWithPrivateNoticeWhenAcceptedEncounterIsReportedTwice() throws Exception {
+		clock.setInstant(Instant.parse("2026-12-04T18:00:00Z"));
+		var chat = createChat();
+		var stranger = player(null);
+		var input = noShowReport(chat.interactionId());
+		problem(send("POST", NO_SHOW_CASES, input, Map.of()), 401, "SESSION_REQUIRED");
+		problem(send("POST", NO_SHOW_CASES, input, stranger.mobile()), 404, "INTERACTION_NOT_FOUND");
+		problem(send("POST", NO_SHOW_CASES, input, reporter.mobile()), 409, "NO_SHOW_INTERACTION_INELIGIBLE");
+		acceptNoShowInteraction(chat.interactionId(), reporter);
+		problem(send("POST", NO_SHOW_CASES, Map.of("interactionId", chat.interactionId(), "reason", "Missed",
+				"missedAt", clock.instant().plusSeconds(1).toString()), reporter.mobile()), 400, "INVALID_REQUEST");
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.no_show_case", Long.class)).isZero();
+
+		var first = http.sendAsync(request("POST", NO_SHOW_CASES, input, reporter.mobile()), HttpResponse.BodyHandlers.ofString());
+		var second = http.sendAsync(request("POST", NO_SHOW_CASES, input, reporter.mobile()), HttpResponse.BodyHandlers.ofString());
+		var one = first.get(15, TimeUnit.SECONDS);
+		var two = second.get(15, TimeUnit.SECONDS);
+		assertThat(List.of(one.statusCode(), two.statusCode())).containsExactlyInAnyOrder(201, 409);
+		var result = one.statusCode() == 201 ? one : two;
+		problem(one.statusCode() == 409 ? one : two, 409, "NO_SHOW_ALREADY_REPORTED");
+		var item = read(result, 201);
+		String details = NO_SHOW_CASES + "/" + uuid(item);
+		assertThat(result.headers().firstValue("Location")).contains(details);
+		assertThat(item.path("reportedPlayerId").asText()).isEqualTo(author.id().toString());
+		assertThat(Instant.parse(item.path("contestUntil").asText())).isEqualTo(Instant.parse("2026-12-11T18:00:00Z"));
+		assertThat(Instant.parse(item.path("triageDueAt").asText())).isEqualTo(Instant.parse("2026-12-11T18:00:00Z"));
+		assertThat(read(send("GET", details, null, author.mobile()), 200).path("reportReason").asText()).isEqualTo("Missed");
+		problem(send("GET", details, null, stranger.mobile()), 404, "NO_SHOW_CASE_NOT_FOUND");
+		assertThat(read(send("GET", NO_SHOW_CASES, null, stranger.mobile()), 200).path("items").values()).isEmpty();
+
+		var inbox = read(send("GET", "/v1/notifications", null, currentNotifications(author)), 200).path("items").values();
+		assertThat(inbox).singleElement().satisfies(notice -> {
+			assertThat(notice.path("kind").asText()).isEqualTo(NO_SHOW_NOTICE);
+			assertThat(notice.path("noShowCaseId").asText()).isEqualTo(uuid(item).toString());
+			assertThat(notice.path("interactionId").isNull()).isTrue();
+			assertThat(notice.has("reportReason")).isFalse();
+		});
+		assertThat(read(send("GET", "/v1/notifications", null, author.mobile()), 200).path("items").values()).isEmpty();
+		assertThat(read(send("GET", "/v1/notifications", null, currentNotifications(stranger)), 200).path("items").values()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("[decideNoShowCase] Should Count Only The Moderator Decision - When A Contested Case Is Reviewed")
+	void shouldCountOnlyModeratorDecisionWhenContestedCaseIsReviewed() throws Exception {
+		var chat = createChat();
+		acceptNoShowInteraction(chat.interactionId(), reporter);
+		var report = Map.of("interactionId", chat.interactionId(), "missedAt", clock.instant().toString(), "reason", "Missed",
+				"message", Map.of("messageId", chat.messageId(), "revision", 1));
+		UUID id = uuid(read(send("POST", NO_SHOW_CASES, report, reporter.mobile()), 201));
+		String participant = NO_SHOW_CASES + "/" + id;
+		String staffCase = NO_SHOW_QUEUE + "/" + id;
+		var moderator = player("MODERATION");
+		var staff = web(moderator);
+		var access = Map.of("reason", "Check the meeting agreement");
+		var decision = Map.of("outcome", "CONFIRMED", "reason", "Reviewed both accounts");
+		problem(send("POST", staffCase + "/evidence-accesses", access, web(reporter)), 403, "ROLE_FORBIDDEN");
+		problem(send("POST", staffCase + "/decisions", decision, staff), 409, "NO_SHOW_STATE_CONFLICT");
+		assertThat(read(send("GET", NO_SHOW_QUEUE, null, staff), 200).path("items").values()).singleElement()
+				.satisfies(item -> assertThat(uuid(item)).isEqualTo(id));
+		var triage = read(send("POST", staffCase + "/triage", Map.of("reason", "Review both statements"), staff), 200);
+		assertThat(Instant.parse(triage.path("triagedAt").asText())).isEqualTo(START);
+		problem(send("POST", staffCase + "/decisions", decision, staff), 409, "NO_SHOW_STATE_CONFLICT");
+		problem(send("POST", participant + "/contest", Map.of("reason", "Unrelated"), reporter.mobile()), 403, "ACTION_FORBIDDEN");
+		clock.setInstant(START.plus(Duration.ofDays(6)));
+		var contested = read(send("POST", participant + "/contest", Map.of("reason", "I disagree"), author.mobile()), 200);
+		assertThat(Instant.parse(contested.path("contestedAt").asText())).isEqualTo(clock.instant());
+		problem(send("POST", participant + "/contest", Map.of("reason", "Retry"), author.mobile()), 409, "NO_SHOW_STATE_CONFLICT");
+		assertThat(read(send("GET", participant, null, reporter.mobile()), 200).path("ownContestReason").isNull()).isTrue();
+		assertThat(read(send("GET", participant, null, author.mobile()), 200).path("ownContestReason").asText()).isEqualTo("I disagree");
+		assertThat(confirmedNoShows(author, staff)).isZero();
+
+		var reviewed = read(send("POST", staffCase + "/evidence-accesses", access, staff), 200);
+		assertThat(reviewed.path("reportMessage").path("text").asText()).isEqualTo("Original");
+		assertThat(reviewed.path("contestReason").asText()).isEqualTo("I disagree");
+		assertThat(reviewed.path("triagedBy").asText()).isEqualTo(moderator.id().toString());
+		assertThat(jdbc.queryForObject("""
+				select reason from buddyup.no_show_evidence_access where case_id = ? and actor_id = ?
+				""", String.class, id, moderator.id())).isEqualTo("Check the meeting agreement");
+
+		var first = http.sendAsync(request("POST", staffCase + "/decisions", decision, staff), HttpResponse.BodyHandlers.ofString());
+		var second = http.sendAsync(request("POST", staffCase + "/decisions", decision, staff), HttpResponse.BodyHandlers.ofString());
+		assertThat(List.of(first.get(15, TimeUnit.SECONDS).statusCode(), second.get(15, TimeUnit.SECONDS).statusCode()))
+				.containsExactlyInAnyOrder(200, 409);
+		assertThat(confirmedNoShows(author, staff)).isEqualTo(1);
+		assertThat(confirmedNoShows(reporter, staff)).isZero();
+		assertThat(read(send("GET", participant, null, reporter.mobile()), 200).path("details").path("status").asText())
+				.isEqualTo("CONFIRMED");
+		assertThat(jdbc.queryForObject("""
+				select decision_reason from buddyup.no_show_case where id = ? and decided_by = ?
+				""", String.class, id, moderator.id())).isEqualTo("Reviewed both accounts");
+		assertThat(jdbc.queryForObject("""
+				select count(*) from buddyup.activity_notice where no_show_case_id = ? and publication_revision = 1
+				""", Long.class, id)).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("[contestNoShowCase] Should Keep The Case Open Without A Count - When The Contest Deadline Passes Without Response")
+	void shouldKeepCaseOpenWithoutCountWhenContestDeadlinePassesWithoutResponse() throws Exception {
+		clock.setInstant(Instant.parse("2026-12-05T18:00:00Z"));
+		var posting = createPublication("RECURRING_RECRUITMENT");
+		UUID application = createApplication(posting);
+		acceptNoShowInteraction(application, author);
+		var item = read(send("POST", NO_SHOW_CASES, noShowReport(application), reporter.mobile()), 201);
+		var id = uuid(item);
+		var staff = web(player("MODERATION"));
+		clock.setInstant(Instant.parse(item.path("triageDueAt").asText()));
+		assertThat(clock.instant()).isEqualTo(Instant.parse("2026-12-11T18:00:00Z"));
+		String staffCase = NO_SHOW_QUEUE + "/" + id;
+		var untriaged = read(send("GET", NO_SHOW_QUEUE, null, staff), 200).path("items").get(0);
+		assertThat(untriaged.path("triagedAt").isNull()).isTrue();
+		read(send("POST", staffCase + "/triage", Map.of("reason", "Check the records"), staff), 200);
+		clock.setInstant(Instant.parse(item.path("contestUntil").asText()));
+		problem(send("POST", NO_SHOW_CASES + "/" + id + "/contest", Map.of("reason", "Late"), author.mobile()),
+				409, "NO_SHOW_CONTEST_EXPIRED");
+		var open = read(send("GET", NO_SHOW_CASES + "/" + id, null, author.mobile()), 200).path("details");
+		assertThat(open.path("status").asText()).isEqualTo("OPEN");
+		assertThat(open.path("contestedAt").isNull()).isTrue();
+		assertThat(open.path("decidedAt").isNull()).isTrue();
+		assertThat(confirmedNoShows(author, staff)).isZero();
+		var dismissed = read(send("POST", staffCase + "/decisions", Map.of("outcome", "DISMISSED",
+				"reason", "No evidence of an agreed encounter"), staff), 200);
+		assertThat(dismissed.path("status").asText()).isEqualTo("DISMISSED");
+		assertThat(confirmedNoShows(author, staff)).isZero();
+	}
+
+	private Map<String, Object> noShowReport(UUID interaction) {
+		return Map.of("interactionId", interaction, "missedAt", clock.instant().toString(), "reason", "Missed");
+	}
+
+	private void acceptNoShowInteraction(UUID interaction, Player accepting) throws Exception {
+		read(send("POST", "/v1/interactions/" + interaction + "/accept", null, accepting.mobile()), 200);
+	}
+
+	private long confirmedNoShows(Player player, Map<String, String> staff) throws Exception {
+		return read(send("GET", "/v1/admin/moderation/no-show-counts/" + player.id(), null, staff), 200)
+				.path("confirmedCount").asLong();
+	}
+
+	private Map<String, String> currentNotifications(Player account) {
+		return Map.of("Authorization", account.mobile().get("Authorization"),
+				"Accept", "application/vnd.buddyup.notifications.v2+json, application/problem+json");
 	}
 
 	private JsonNode createAvailability(Player account, String kind) throws Exception {

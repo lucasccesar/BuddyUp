@@ -59,5 +59,12 @@ class NotificationMigrationTest {
 				select email_enabled and not push_enabled from buddyup.notification_preference
 				where account_id = ? and kind = 'COMPLIMENT_REMINDER'
 				""", Boolean.class, account)).isTrue();
+
+		assertThat(Flyway.configure().dataSource(source).defaultSchema("public").target("24").load().migrate().migrationsExecuted)
+				.isEqualTo(1);
+		assertThat(jdbc.queryForObject("""
+				select interaction_id from buddyup.activity_notice
+				where id = ? and read_at is not null and no_show_case_id is null
+				""", UUID.class, notice)).isEqualTo(interaction);
 	}
 }

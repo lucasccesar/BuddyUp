@@ -26,3 +26,9 @@ Em `backend/`, rode `mvnw.cmd "-Dtest=NotificationHttpTest,NotificationMigration
 Site e app solicitam os avisos de amigos e a preferência correspondente com `Accept: application/vnd.buddyup.notifications+json, application/problem+json`. Use o mesmo cabeçalho na lista, no detalhe, ao marcar como lido e ao atualizar a preferência. Reinicie a paginação ao trocar o formato. As versões instaladas continuam recebendo os tipos previstos em `application/json`. A integração da caixa nas interfaces está na [issue #47](https://github.com/lucasccesar/BuddyUp/issues/47).
 
 Se instâncias da V22 e da V23 compartilharem o banco durante a atualização, defina `BUDDYUP_NOTIFICATIONS_FRIEND_ACTIVITY_ENABLED=false` nas novas instâncias até substituir as da V22. Depois habilite a criação e as preferências de avisos de amigos com `true`, o padrão. Habilite a ação de bloquear nos clientes depois de atualizar as instâncias.
+
+## Atualizações privadas de moderação
+
+`MODERATION_CASE_UPDATED` entra na caixa da pessoa relatada na abertura de um caso de falta e na caixa dos dois participantes ativos na decisão. O identificador `noShowCaseId` leva ao caso da pessoa autenticada. Push e e-mail ficam desabilitados inicialmente para esse tipo e usam mensagem genérica quando habilitados. A tarefa de abertura deixa de ser elegível quando o caso é contestado, decidido ou perde o prazo de contestação. [Relatos de falta](moderacao.md#relatos-de-falta)
+
+Site e app incluem esse tipo com `Accept: application/vnd.buddyup.notifications.v2+json, application/problem+json` nas mesmas rotas de leitura e preferências. As representações anteriores conservam seus tipos conhecidos. Se versões da V23 e da V24 compartilharem o banco, defina `BUDDYUP_NOTIFICATIONS_MODERATION_CASES_ENABLED=false` nas novas instâncias durante a troca. Habilite o tipo e os fluxos de relato nos clientes depois da atualização.
