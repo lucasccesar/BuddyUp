@@ -115,6 +115,67 @@ class ChatHttpTest {
 	}
 
 	@Test
+	@DisplayName("[markRead] Should Publish Only The Latest Read Position - When The Recipient Confirms From Multiple Devices")
+	void shouldPublishOnlyTheLatestReadPositionWhenTheRecipientConfirmsFromMultipleDevices() throws Exception {
+		UUID interaction = application(false);
+		String messages = chat(interaction) + "/messages";
+		String status = chat(interaction) + "/read-status";
+		var first = read(send("POST", messages, text("First"), owner), 201);
+		var second = read(send("POST", messages, text("Second"), owner), 201);
+		read(send("GET", messages, null, candidate), 200);
+		assertThat(read(send("GET", status, null, owner), 200).path("peerReadThrough").asLong()).isZero();
+		var latest = Map.of("messageId", uuid(second));
+		String token = read(send("POST", "/v1/auth/login", Map.of("client", "MOBILE", "email",
+				candidate.id() + "@example.test", "password", PASSWORD), null), 200).path("sessionToken").asText();
+		var otherDevice = new Player(candidate.id(), token);
+		var duplicate = http.sendAsync(request("PUT", status, latest, otherDevice).build(), HttpResponse.BodyHandlers.ofString());
+		assertThat(send("PUT", status, latest, candidate).statusCode()).isEqualTo(204);
+		assertThat(duplicate.get(15, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+		assertThat(send("PUT", status, Map.of("messageId", uuid(first)), otherDevice).statusCode()).isEqualTo(204);
+		assertThat(read(send("GET", status, null, owner), 200).path("peerReadThrough").asLong())
+				.isEqualTo(second.path("position").asLong());
+		assertThat(read(send("GET", status, null, candidate), 200).path("peerReadThrough").asLong()).isZero();
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.chat_change where interaction_id = ?", Integer.class,
+				interaction)).isEqualTo(3);
+	}
+
+	@Test
+	@DisplayName("[markRead] Should Protect The Read Position - When A Session Or Message Is Invalid")
+	void shouldProtectTheReadPositionWhenASessionOrMessageIsInvalid() throws Exception {
+		String status = chat(application(false)) + "/read-status";
+		var other = read(send("POST", chat(invitation(false)) + "/messages", text("In another conversation"), owner), 201);
+		var confirmation = Map.of("messageId", uuid(other));
+		var stranger = player();
+		problem(send("GET", status, null, null), 401, "SESSION_REQUIRED");
+		problem(send("PUT", status, confirmation, null), 401, "SESSION_REQUIRED");
+		problem(send("GET", status, null, stranger), 404, "CHAT_NOT_FOUND");
+		problem(send("PUT", status, confirmation, stranger), 404, "CHAT_NOT_FOUND");
+		problem(send("PUT", status, Map.of(), candidate), 400, "INVALID_REQUEST");
+		problem(send("PUT", status, Map.of("messageId", "invalid"), candidate), 400, "INVALID_REQUEST");
+		problem(send("PUT", status, Map.of("messageId", uuid(other), "readerId", owner.id()), candidate),
+				400, "INVALID_REQUEST");
+		problem(send("PUT", status, confirmation, candidate), 404, "MESSAGE_NOT_FOUND");
+		assertThat(read(send("GET", status, null, owner), 200).path("peerReadThrough").asLong()).isZero();
+	}
+
+	@Test
+	@DisplayName("[markRead] Should Allow Confirmations Until Visibility Ends - When The Conversation Stops Accepting Messages")
+	void shouldAllowConfirmationsUntilVisibilityEndsWhenTheConversationStopsAcceptingMessages() throws Exception {
+		String chat = chat(invitation(false));
+		String status = chat + "/read-status";
+		var sent = read(send("POST", chat + "/messages", text("Before closing"), owner), 201);
+		var confirmation = Map.of("messageId", uuid(sent));
+		clock.setInstant(START.plusSeconds(3599));
+		assertWindow(chat, START.plusSeconds(1800), false);
+		assertThat(send("PUT", status, confirmation, candidate).statusCode()).isEqualTo(204);
+		assertThat(read(send("GET", status, null, owner), 200).path("peerReadThrough").asLong())
+				.isEqualTo(sent.path("position").asLong());
+		clock.setInstant(START.plusSeconds(3600));
+		problem(send("GET", status, null, owner), 404, "CHAT_NOT_FOUND");
+		problem(send("PUT", status, confirmation, candidate), 404, "CHAT_NOT_FOUND");
+	}
+
+	@Test
 	@DisplayName("[edit] Should Protect Authorship And Conversation Privacy - When A Participant Edits Or Deletes")
 	void shouldProtectAuthorshipAndConversationPrivacyWhenAParticipantEditsOrDeletes() throws Exception {
 		UUID interaction = invitation(false);
@@ -243,6 +304,8 @@ class ChatHttpTest {
 		problem(send("POST", messages, text("No longer open"), owner), 409, "CHAT_READ_ONLY");
 		problem(send("PATCH", message, Map.of("text", "closed"), owner), 409, "CHAT_READ_ONLY");
 		problem(send("DELETE", message, null, owner), 409, "CHAT_READ_ONLY");
+		problem(send("PUT", chat(application) + "/read-status", Map.of("messageId", uuid(sent)), owner),
+				409, "CHAT_READ_ONLY");
 		clock.setInstant(START.plusSeconds(2099));
 		assertThat(read(send("GET", messages, null, owner), 200).path("items").values()).containsExactly(sent);
 		clock.setInstant(START.plusSeconds(2100));
@@ -261,6 +324,9 @@ class ChatHttpTest {
 		problem(send("POST", messages, text("Blocked"), candidate), 409, "CHAT_READ_ONLY");
 		problem(send("POST", messages, text("Blocked"), owner), 409, "CHAT_READ_ONLY");
 		assertThat(read(send("GET", messages, null, owner), 200).path("items").values()).containsExactly(sent);
+		String status = chat(invite) + "/read-status";
+		problem(send("PUT", status, Map.of("messageId", uuid(sent)), owner), 409, "CHAT_READ_ONLY");
+		assertThat(read(send("GET", status, null, candidate), 200).path("peerReadThrough").asLong()).isZero();
 		clock.setInstant(START.plusSeconds(1830));
 		problem(send("GET", messages, null, owner), 404, "CHAT_NOT_FOUND");
 	}
@@ -272,6 +338,7 @@ class ChatHttpTest {
 		String messages = chat(invite) + "/messages";
 		var original = read(send("POST", messages, text("Reported text"), owner), 201);
 		var message = uuid(original);
+		assertThat(send("PUT", chat(invite) + "/read-status", Map.of("messageId", message), candidate).statusCode()).isEqualTo(204);
 		assertThatThrownBy(() -> evidence.preserve(UUID.randomUUID(), invite, message, 1))
 				.isInstanceOf(ChatEvidence.MessageUnavailable.class);
 		var snapshot = evidence.preserve(candidate.id(), invite, message, 1);
@@ -287,6 +354,8 @@ class ChatHttpTest {
 		clock.setInstant(START.plus(Duration.ofDays(7)).plusSeconds(1800));
 		chatService.purgeExpired();
 		assertThat(messageCount(invite)).isZero();
+		assertThat(jdbc.queryForObject("select count(*) from buddyup.chat_read_position where interaction_id = ?",
+				Integer.class, invite)).isZero();
 		assertThat(jdbc.queryForObject("""
 				select body from buddyup.chat_message_evidence where id = ? and revision = 1
 				""", String.class, snapshot)).isEqualTo("Reported text");

@@ -140,8 +140,8 @@ class RealtimeAcrossInstancesTest {
 	}
 
 	@Test
-	@DisplayName("[open] Should Deliver And Replay Real Chat Messages - When Switching Instances With A Browser Session")
-	void shouldDeliverAndReplayRealChatMessagesWhenSwitchingInstancesWithABrowserSession() throws Exception {
+	@DisplayName("[open] Should Deliver And Replay Chat Messages And Read Receipts - When Switching Instances")
+	void shouldDeliverAndReplayChatMessagesAndReadReceiptsWhenSwitchingInstances() throws Exception {
 		var encounter = encounter();
 		var interaction = encounter.interaction().id();
 		String chat = "/v1/chats/" + interaction;
@@ -161,16 +161,22 @@ class RealtimeAcrossInstancesTest {
 			read(send(first, "PATCH", chat + "/messages/" + uuid(sent), encounter.owner().headers(),
 					Map.of("text", "Edited message")), 200);
 		}
-		read(send(second, "POST", chat + "/messages", encounter.applicant().headers(),
+		var reply = read(send(second, "POST", chat + "/messages", encounter.applicant().headers(),
 				Map.of("id", UUID.randomUUID(), "text", "Second message")), 201);
+		String readStatus = chat + "/read-status";
+		assertThat(send(second, "PUT", readStatus, encounter.owner().headers(), Map.of("messageId", uuid(reply))).statusCode())
+				.isEqualTo(204);
 		try (var resumed = subscribe(chatEvents(first, chat, viewer, last))) {
 			assertChatFrame(resumed.read(), "ready", interaction, 1);
 			assertChatFrame(resumed.read(), "resource.changed", interaction, 2);
 			assertChatFrame(resumed.read(), "resource.changed", interaction, 3);
+			assertChatFrame(resumed.read(), "resource.changed", interaction, 4);
 		}
 		assertThat(jdbc.queryForObject("""
 				select last_seen_at from buddyup.account_session where account_id = ? and channel = 'WEB'
 				""", OffsetDateTime.class, encounter.applicant().id())).isEqualTo(before);
+		assertThat(read(send(first, "GET", readStatus, viewer, null), 200).path("peerReadThrough").asLong())
+				.isEqualTo(reply.path("position").asLong());
 	}
 
 	@Test

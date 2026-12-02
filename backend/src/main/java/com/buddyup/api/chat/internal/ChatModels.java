@@ -34,6 +34,15 @@ record ChatMessage(UUID id, UUID authorId, long position, long revision, String 
 
 record ChatMessagePage(List<ChatMessage> items, Long nextAfter) {}
 
+record ChatReadStatus(long peerReadThrough) {}
+
+record MarkChatRead(@NotNull UUID messageId) {
+	@JsonAnySetter
+	void rejectUnknownField(String field, Object ignored) {
+		throw new IllegalArgumentException("Unknown read status field");
+	}
+}
+
 record SendMessage(@NotNull UUID id, @NotBlank @JsonDeserialize(using = ChatTextDeserializer.class) String text) {
 	@JsonAnySetter
 	void rejectUnknownField(String field, Object ignored) {
