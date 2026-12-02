@@ -100,7 +100,11 @@ record ReportCursor(OffsetDateTime createdAt, UUID id) {
 	}
 
 	static String encode(ReportSummary report) {
-		String value = report.createdAt() + "|" + report.id();
+		return encode(report.createdAt(), report.id());
+	}
+
+	static String encode(OffsetDateTime createdAt, UUID id) {
+		String value = createdAt + "|" + id;
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
 	}
 }

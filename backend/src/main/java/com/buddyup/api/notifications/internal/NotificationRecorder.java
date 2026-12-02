@@ -17,6 +17,8 @@ import com.buddyup.api.matchmaking.EncounterDeadlineReminder;
 import com.buddyup.api.matchmaking.FriendActivityOpened;
 import com.buddyup.api.matchmaking.InvitationNoticeRequested;
 import com.buddyup.api.matchmaking.SpotActivityNoticeRequested;
+import com.buddyup.api.moderation.NoShowNoticeRequested;
+import com.buddyup.api.moderation.NoShowNoticeRequested.Phase;
 import com.buddyup.api.notifications.ActivityNotices;
 import com.buddyup.api.tasks.TaskOrigin;
 import com.buddyup.api.tasks.TaskQueue;
@@ -32,10 +34,12 @@ class NotificationRecorder implements ActivityNotices {
 	private final Clock clock;
 	private final boolean pushEnabled;
 	private final boolean friendActivityEnabled;
+	private final boolean moderationCasesEnabled;
 
 	NotificationRecorder(NotificationRepository notices, PushDeliveryRepository push, TaskQueue tasks,
 			ObjectMapper json, Clock clock, @Value("${buddyup.notifications.push-enabled:false}") boolean pushEnabled,
-			@Value("${buddyup.notifications.friend-activity-enabled:true}") boolean friendActivityEnabled) {
+			@Value("${buddyup.notifications.friend-activity-enabled:true}") boolean friendActivityEnabled,
+			@Value("${buddyup.notifications.moderation-cases-enabled:true}") boolean moderationCasesEnabled) {
 		this.notices = notices;
 		this.push = push;
 		this.tasks = tasks;
@@ -43,6 +47,7 @@ class NotificationRecorder implements ActivityNotices {
 		this.clock = clock;
 		this.pushEnabled = pushEnabled;
 		this.friendActivityEnabled = friendActivityEnabled;
+		this.moderationCasesEnabled = moderationCasesEnabled;
 	}
 
 	@EventListener
@@ -80,6 +85,15 @@ class NotificationRecorder implements ActivityNotices {
 	void recordFriendActivity(FriendActivityOpened event) {
 		if (!friendActivityEnabled) return;
 		scheduleDelivery(NoticeKind.FRIEND_ACTIVITY_OPENED, notices.fanOut(event), event.expiresAt());
+	}
+
+	@EventListener
+	@Transactional(propagation = Propagation.MANDATORY)
+	void recordNoShowUpdate(NoShowNoticeRequested event) {
+		if (!moderationCasesEnabled) return;
+		var item = new NoticeItem(UUID.randomUUID(), NoticeKind.MODERATION_CASE_UPDATED, null, null, null,
+				event.occurredAt(), event.actionableUntil(), null, event.caseId());
+		store(event.recipientId(), item, event.phase() == Phase.OPENED ? 0 : 1, null);
 	}
 
 	@Override

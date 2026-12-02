@@ -2736,6 +2736,295 @@ paths:
               example: { type: 'about:blank', title: Conflict, status: 409, code: MODERATION_ACTION_ID_CONFLICT }
         '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
         '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/no-show-cases:
+    post:
+      tags: [Moderation]
+      operationId: createNoShowCase
+      summary: Relatar falta em um encontro aceito
+      x-buddyup-implementation: implemented
+      description: >-
+        Identifica a pessoa relatada a partir do outro participante da interação. O horário combinado deve estar entre o aceite e o instante do relato. Cada participante pode criar um relato por interação. Uma revisão de mensagem pode ser anexada enquanto a conversa estiver disponível.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateNoShowCase' }
+      responses:
+        '201':
+          description: Relato recebido para revisão.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCase' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '404': { $ref: '#/components/responses/NoShowNotFound' }
+        '409': { $ref: '#/components/responses/NoShowConflict' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+    get:
+      tags: [Moderation]
+      operationId: listNoShowCases
+      summary: Consultar relatos de falta próprios
+      x-buddyup-implementation: implemented
+      description: >-
+        Lista casos nos quais a conta autenticada é uma das pessoas participantes. Ordena do mais recente ao mais antigo.
+      security:
+        - webSession: []
+        - nativeSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCasePage' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/no-show-cases/{caseId}:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Moderation]
+      operationId: getNoShowCase
+      summary: Consultar um relato de falta próprio
+      x-buddyup-implementation: implemented
+      description: >-
+        Exibe o relato às duas contas participantes. A pessoa que contestou pode ler a própria contestação. Evidências de chat e anotações internas ficam restritas à equipe.
+      security:
+        - webSession: []
+        - nativeSession: []
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCaseDetail' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '404': { $ref: '#/components/responses/NoShowNotFound' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/no-show-cases/{caseId}/contest:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Moderation]
+      operationId: contestNoShowCase
+      summary: Contestar um relato de falta
+      x-buddyup-implementation: implemented
+      description: >-
+        A pessoa relatada pode contestar uma vez antes de completar sete dias da criação do caso. Pode anexar uma revisão de mensagem disponível na conversa do encontro.
+      security:
+        - webSession: []
+          csrfToken: []
+        - nativeSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContestNoShowCase' }
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCase' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '404': { $ref: '#/components/responses/NoShowNotFound' }
+        '409': { $ref: '#/components/responses/NoShowConflict' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/no-show-cases:
+    get:
+      tags: [Moderation]
+      operationId: listNoShowModerationQueue
+      summary: Consultar a fila de relatos de falta
+      x-buddyup-implementation: implemented
+      description: >-
+        Fila interna ordenada do caso mais antigo ao mais novo. A meta de triagem considera cinco dias de segunda a sexta no fuso de São Paulo. Reinicie sem cursor ao mudar o estado do filtro.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/NoShowCaseStatus'
+            default: OPEN
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCasePage' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/no-show-cases/{caseId}/evidence-accesses:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Moderation]
+      operationId: accessNoShowEvidence
+      summary: Consultar evidência de um relato de falta
+      x-buddyup-implementation: implemented
+      description: >-
+        Registra o motivo do acesso. Exibe os relatos, revisões anexadas e registros de triagem e decisão. Integrantes da equipe que participam da interação precisam de outro moderador para revisar o caso.
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoShowReason' }
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowEvidence' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '404': { $ref: '#/components/responses/NoShowNotFound' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/no-show-cases/{caseId}/triage:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Moderation]
+      operationId: triageNoShowCase
+      summary: Registrar a triagem de um relato de falta
+      x-buddyup-implementation: implemented
+      description: >-
+        Registra uma triagem por caso aberto. O prazo de triagem é uma meta e o caso continua aberto após vencê-lo.
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoShowReason' }
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCase' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '404': { $ref: '#/components/responses/NoShowNotFound' }
+        '409': { $ref: '#/components/responses/NoShowConflict' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/no-show-cases/{caseId}/decisions:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Moderation]
+      operationId: decideNoShowCase
+      summary: Decidir um relato de falta em revisão
+      x-buddyup-implementation: implemented
+      description: >-
+        Exige triagem e uma contestação registrada ou o fim do prazo de contestação. Uma decisão confirmada entra na contagem interna. A ausência de resposta mantém o caso aberto até decisão da moderação.
+      security:
+        - webSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DecideNoShowCase' }
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoShowCase' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '404': { $ref: '#/components/responses/NoShowNotFound' }
+        '409': { $ref: '#/components/responses/NoShowConflict' }
+        '415': { $ref: '#/components/responses/ModerationUnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
+  /v1/admin/moderation/no-show-counts/{playerId}:
+    parameters:
+      - name: playerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Moderation]
+      operationId: getConfirmedNoShows
+      summary: Consultar a contagem interna de faltas confirmadas
+      x-buddyup-implementation: implemented
+      description: >-
+        Conta somente casos confirmados em que a conta informada é a pessoa relatada.
+      security:
+        - webSession: []
+      responses:
+        '200':
+          description: Resultado da operação.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmedNoShowCount' }
+        '400': { $ref: '#/components/responses/ModerationInvalidRequest' }
+        '401': { $ref: '#/components/responses/SessionUnauthorized' }
+        '403': { $ref: '#/components/responses/NoShowForbidden' }
+        '500': { $ref: '#/components/responses/ModerationUnexpected' }
   /v1/notifications:
     get:
       tags: [Notifications]
@@ -2746,6 +3035,7 @@ paths:
         obter seu estado atual e o motivo de encerramento. Avisos de novas atividades de um amigo
         ficam disponíveis enquanto o vínculo que os originou estiver aceito e visível. Para incluí-los,
         envie Accept com application/vnd.buddyup.notifications+json. Reinicie sem cursor ao alternar.
+        A representação application/vnd.buddyup.notifications.v2+json inclui também atualizações privadas de casos de moderação.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2763,6 +3053,8 @@ paths:
               schema: { $ref: '#/components/schemas/NotificationPage' }
             application/vnd.buddyup.notifications+json:
               schema: { $ref: '#/components/schemas/ActivityNotificationPage' }
+            application/vnd.buddyup.notifications.v2+json:
+              schema: { $ref: '#/components/schemas/CurrentNotificationPage' }
         '400': { $ref: '#/components/responses/NotificationInvalidRequest' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
@@ -2777,7 +3069,9 @@ paths:
       tags: [Notifications]
       operationId: getNotification
       summary: Consultar um aviso próprio pelo identificador recebido no push
-      description: Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
+      description: >-
+        Para avisos de novas atividades de um amigo, envie Accept com application/vnd.buddyup.notifications+json.
+        Para atualizações privadas de casos, use application/vnd.buddyup.notifications.v2+json.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2792,6 +3086,8 @@ paths:
               schema: { $ref: '#/components/schemas/Notification' }
             application/vnd.buddyup.notifications+json:
               schema: { $ref: '#/components/schemas/ActivityNotificationItem' }
+            application/vnd.buddyup.notifications.v2+json:
+              schema: { $ref: '#/components/schemas/CurrentNotificationItem' }
         '400': { $ref: '#/components/responses/NotificationInvalidRequest' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
@@ -2810,6 +3106,7 @@ paths:
       description: >-
         Repetir a operação conserva o instante da primeira leitura. Para avisos de novas atividades de um amigo,
         envie Accept com application/vnd.buddyup.notifications+json.
+        Para atualizações privadas de casos, use application/vnd.buddyup.notifications.v2+json.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2834,6 +3131,8 @@ paths:
         A caixa recebe os avisos independentemente das preferências. Push começa habilitado e e-mail começa
         desabilitado. Para incluir o tipo de novas atividades de um amigo, com os dois canais desabilitados
         inicialmente, envie Accept com application/vnd.buddyup.notifications+json.
+        Para incluir também o tipo de atualizações privadas de casos, com os dois canais inicialmente desabilitados,
+        use application/vnd.buddyup.notifications.v2+json.
       x-buddyup-implementation: implemented
       security:
         - webSession: []
@@ -2852,6 +3151,10 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/ActivityNotificationPreference' }
+            application/vnd.buddyup.notifications.v2+json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CurrentNotificationPreference' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
         '500': { $ref: '#/components/responses/NotificationUnexpected' }
@@ -2860,7 +3163,7 @@ paths:
       - name: kind
         in: path
         required: true
-        schema: { $ref: '#/components/schemas/ActivityNotificationKind' }
+        schema: { $ref: '#/components/schemas/CurrentNotificationKind' }
     put:
       tags: [Notifications]
       operationId: updateNotificationPreference
@@ -2868,6 +3171,7 @@ paths:
       x-buddyup-implementation: implemented
       description: >-
         Para atualizar FRIEND_ACTIVITY_OPENED, envie Accept com application/vnd.buddyup.notifications+json.
+        Para atualizar MODERATION_CASE_UPDATED, use application/vnd.buddyup.notifications.v2+json.
         Tipos indisponíveis na representação ou no ambiente retornam 400.
       security:
         - webSession: []
@@ -2893,6 +3197,8 @@ paths:
               schema: { $ref: '#/components/schemas/NotificationPreference' }
             application/vnd.buddyup.notifications+json:
               schema: { $ref: '#/components/schemas/ActivityNotificationPreference' }
+            application/vnd.buddyup.notifications.v2+json:
+              schema: { $ref: '#/components/schemas/CurrentNotificationPreference' }
         '400': { $ref: '#/components/responses/NotificationInvalidRequest' }
         '401': { $ref: '#/components/responses/SessionUnauthorized' }
         '403': { $ref: '#/components/responses/ProfileForbidden' }
@@ -3026,6 +3332,50 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
           example: { type: 'about:blank', title: Internal Server Error, status: 500, code: INTERNAL_ERROR }
+    NoShowForbidden:
+      description: Sessão, cargo ou participação no caso incompatíveis com a ação.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            ACTION_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ACTION_FORBIDDEN }
+            ROLE_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ROLE_FORBIDDEN }
+            PROFILE_REQUIRED:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: PROFILE_REQUIRED }
+            ORIGIN_FORBIDDEN:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: ORIGIN_FORBIDDEN }
+            CSRF_INVALID:
+              value: { type: 'about:blank', title: Forbidden, status: 403, code: CSRF_INVALID }
+    NoShowNotFound:
+      description: Caso, interação ou mensagem indisponível para a conta.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            NO_SHOW_CASE_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: NO_SHOW_CASE_NOT_FOUND }
+            INTERACTION_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: INTERACTION_NOT_FOUND }
+            REPORT_TARGET_NOT_FOUND:
+              value: { type: 'about:blank', title: Not Found, status: 404, code: REPORT_TARGET_NOT_FOUND }
+    NoShowConflict:
+      description: Estado, prazo, duplicidade ou versão da evidência impedem a operação.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+          examples:
+            NO_SHOW_INTERACTION_INELIGIBLE:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: NO_SHOW_INTERACTION_INELIGIBLE }
+            NO_SHOW_ALREADY_REPORTED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: NO_SHOW_ALREADY_REPORTED }
+            NO_SHOW_CONTEST_EXPIRED:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: NO_SHOW_CONTEST_EXPIRED }
+            NO_SHOW_STATE_CONFLICT:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: NO_SHOW_STATE_CONFLICT }
+            REPORT_REVISION_UNAVAILABLE:
+              value: { type: 'about:blank', title: Conflict, status: 409, code: REPORT_REVISION_UNAVAILABLE }
     ModerationInvalidRequest:
       description: Corpo, motivo, identificador ou paginação inválidos.
       content:
@@ -3524,6 +3874,141 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    NoShowCaseStatus:
+      type: string
+      enum: [OPEN, CONFIRMED, DISMISSED]
+    NoShowReason:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    NoShowMessage:
+      type: object
+      required: [messageId, revision]
+      properties:
+        messageId: { type: string, format: uuid }
+        revision: { type: integer, format: int64, minimum: 1 }
+    CreateNoShowCase:
+      type: object
+      required: [interactionId, missedAt, reason]
+      properties:
+        interactionId: { type: string, format: uuid }
+        missedAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        message: { $ref: '#/components/schemas/NoShowMessage' }
+    ContestNoShowCase:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        message: { $ref: '#/components/schemas/NoShowMessage' }
+    DecideNoShowCase:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome: { type: string, enum: [CONFIRMED, DISMISSED] }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    NoShowCase:
+      type: object
+      required: [id, interactionId, gameId, reporterId, reportedPlayerId, acceptedAt, missedAt, createdAt, contestUntil, triageDueAt, status, contestedAt, triagedAt, decidedAt]
+      properties:
+        id: { type: string, format: uuid }
+        interactionId: { type: string, format: uuid }
+        gameId: { type: string, format: uuid }
+        reporterId: { type: string, format: uuid }
+        reportedPlayerId: { type: string, format: uuid }
+        acceptedAt: { type: string, format: date-time }
+        missedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        contestUntil: { type: string, format: date-time }
+        triageDueAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/NoShowCaseStatus' }
+        contestedAt: { type: [string, 'null'], format: date-time }
+        triagedAt: { type: [string, 'null'], format: date-time }
+        decidedAt: { type: [string, 'null'], format: date-time }
+    NoShowCasePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/NoShowCase' }
+        nextCursor: { type: [string, 'null'] }
+    NoShowCaseDetail:
+      type: object
+      required: [details, reportReason, ownContestReason]
+      properties:
+        details: { $ref: '#/components/schemas/NoShowCase' }
+        reportReason: { type: string }
+        ownContestReason: { type: [string, 'null'] }
+    NoShowMessageSnapshot:
+      type: object
+      required: [authorId, text, messageCreatedAt, capturedAt]
+      properties:
+        authorId: { type: string, format: uuid }
+        text: { type: string }
+        messageCreatedAt: { type: string, format: date-time }
+        capturedAt: { type: string, format: date-time }
+    NoShowEvidence:
+      type: object
+      required: [details, reportReason, reportMessage, contestReason, contestMessage, triagedBy, triageReason, decidedBy, decisionReason]
+      properties:
+        details: { $ref: '#/components/schemas/NoShowCase' }
+        reportReason: { type: string }
+        reportMessage:
+          oneOf:
+            - $ref: '#/components/schemas/NoShowMessageSnapshot'
+            - type: 'null'
+        contestReason: { type: [string, 'null'] }
+        contestMessage:
+          oneOf:
+            - $ref: '#/components/schemas/NoShowMessageSnapshot'
+            - type: 'null'
+        triagedBy: { type: [string, 'null'], format: uuid }
+        triageReason: { type: [string, 'null'] }
+        decidedBy: { type: [string, 'null'], format: uuid }
+        decisionReason: { type: [string, 'null'] }
+    ConfirmedNoShowCount:
+      type: object
+      required: [playerId, confirmedCount]
+      properties:
+        playerId: { type: string, format: uuid }
+        confirmedCount: { type: integer, format: int64, minimum: 0 }
+    CurrentNotificationKind:
+      type: string
+      enum: [INVITATION_RECEIVED, PARTICIPANT_REMOVED, APPLICATION_RECONFIRMATION_REQUIRED, PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER, FRIEND_ACTIVITY_OPENED, MODERATION_CASE_UPDATED]
+    CurrentNotificationPreference:
+      type: object
+      required: [kind, pushEnabled, emailEnabled]
+      properties:
+        kind: { $ref: '#/components/schemas/CurrentNotificationKind' }
+        pushEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+    CurrentNotificationItem:
+      oneOf:
+        - $ref: '#/components/schemas/ActivityNotificationItem'
+        - $ref: '#/components/schemas/ModerationCaseNotification'
+    ModerationCaseNotification:
+      type: object
+      required: [id, kind, interactionId, publicationId, availabilityId, noShowCaseId, createdAt, actionableUntil, readAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, const: MODERATION_CASE_UPDATED }
+        interactionId: { type: 'null' }
+        publicationId: { type: 'null' }
+        availabilityId: { type: 'null' }
+        noShowCaseId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        actionableUntil: { type: [string, 'null'], format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
+    CurrentNotificationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CurrentNotificationItem' }
+        nextCursor: { type: [string, 'null'] }
     NotificationKind:
       type: string
       enum: [INVITATION_RECEIVED, PARTICIPANT_REMOVED, APPLICATION_RECONFIRMATION_REQUIRED, PUBLICATION_EXPIRING, AVAILABILITY_EXPIRING, COMPLIMENT_REMINDER]

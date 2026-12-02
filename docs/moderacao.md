@@ -38,3 +38,21 @@ Só Dono pode suspender outra conta da equipe. A própria conta e contas com car
 O site e o app recebem respostas já previstas para sessão revogada, perfil ou publicação indisponível e mensagem removida. As medidas e seus motivos são registrados na tabela interna `moderation_action` da migração V21. O [OpenAPI](../api/openapi.yaml) descreve a nova operação e seus erros.
 
 No deploy, atualize todas as instâncias do backend antes de usar as novas medidas. Os filtros de perfil e publicação dependem da versão que lê as marcações da V21.
+
+## Relatos de falta
+
+RF-028 e RN-014 valem para candidaturas e convites aceitos nos quatro fluxos de Encontros. Qualquer participante pode relatar a outra pessoa uma vez por interação. O relato contém o horário combinado, entre o aceite e o instante do envio, e uma justificativa. O horário é declarado pelo participante e entra na revisão do caso. O servidor identifica a outra pessoa pela interação e grava os dados do encontro no momento do relato. [Issue #65](https://github.com/lucasccesar/BuddyUp/issues/65)
+
+A pessoa relatada tem sete dias corridos a partir da criação do caso para contestar uma vez. O caso entra na fila ao ser criado. A meta de triagem é de cinco dias de segunda a sexta, no fuso de São Paulo. O cálculo usa dias da semana, sem calendário de feriados. O vencimento dos dois prazos preserva o caso em aberto. Após a triagem, a Moderação pode decidir quando há contestação registrada ou quando termina o prazo de resposta.
+
+### Evidências e decisão
+
+Relato e contestação podem anexar uma revisão de uma mensagem da própria conversa enquanto ela estiver visível. O backend preserva somente a revisão indicada. As duas contas podem consultar o relato, seus prazos e o resultado. A pessoa que contestou também pode ler a própria resposta. Revisões preservadas, justificativas internas e o texto da contestação ficam disponíveis à Moderação e ao Dono em uma consulta com motivo auditado. Um integrante da equipe que participou do encontro precisa de outro moderador para revisar o caso.
+
+O servidor grava quem fez a triagem e quem decidiu, em que momento e com qual justificativa. A contagem interna inclui somente casos `CONFIRMED` associados à pessoa relatada. Um caso aberto ou encerrado como `DISMISSED` contribui com zero. A contagem fica separada dos elogios e serve de base para a política de confiabilidade da [issue #67](https://github.com/lucasccesar/BuddyUp/issues/67).
+
+### API e caixa de avisos
+
+As operações dos participantes ficam em `/v1/no-show-cases`. A fila e o acesso à evidência ficam em `/v1/admin/moderation/no-show-cases`. Na abertura, a pessoa relatada recebe um aviso privado com o prazo. Na decisão, as duas contas ativas recebem um aviso. As mensagens de push e e-mail usam texto genérico. O app abre o caso a partir de `noShowCaseId` e consulta os detalhes com a sessão do participante. [OpenAPI](../api/openapi.yaml) · [Notificações](notificacoes.md)
+
+A migração V24 preserva o vínculo com cada revisão anexada e indexa a fila, o histórico dos dois participantes e a contagem confirmada. Use `mvnw.cmd "-Dtest=ModerationHttpTest,NotificationMigrationTest" verify` em `backend/` com Java 21 e Docker para verificar prazos, decisões simultâneas, evidência e atualização do banco.
